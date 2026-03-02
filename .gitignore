@@ -1,0 +1,7 @@
+# Windows junk
+Thumbs.db
+desktop.ini
+
+# Temp files
+*.tmp
+*.log
