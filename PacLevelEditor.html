@@ -1,0 +1,767 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Batch Pac-Man Level Editor</title>
+<style>
+  :root{
+    --bg:#0d0d14; --panel:#16161f; --border:#2a2a3a; --text:#d8d8e0;
+    --wall:#3a6bff; --pellet:#ffb8ae; --void:#3a3a4a; --path:#5a5a6a;
+    --tunnel:#00b8b8; --teleport:#ff40ff; --gate:#ffb8ff; --pac:#ffff00; --fruit:#ff4040;
+  }
+  *{box-sizing:border-box}
+  body{background:var(--bg);color:var(--text);font-family:Segoe UI,sans-serif;margin:0;padding:14px}
+  h1{font-size:18px;margin:0 0 10px;color:var(--pac)}
+  .layout{display:flex;gap:14px;align-items:flex-start;flex-wrap:wrap}
+  #gridWrap{background:#000;border:1px solid var(--border);padding:6px;overflow:auto;max-width:100%}
+  #grid{display:grid;line-height:1;user-select:none;cursor:crosshair;background:#000}
+  .cell{
+    width:22px;height:22px;display:flex;align-items:center;justify-content:center;
+    font:18px/1 Consolas,monospace;background:#000;outline:1px solid #050505;
+  }
+  .cell.locked{background:#2a2418;cursor:not-allowed}  /* ghost cage band — protected & not mirrored */
+  .cell.t-wall{color:var(--wall)} .cell.t-pellet{color:var(--pellet)}
+  .cell.t-power{color:var(--pellet);font-size:20px}
+  .cell.t-void{color:var(--void)} .cell.t-path{color:var(--path)}
+  .cell.t-tunnel{color:var(--tunnel)} .cell.t-teleport{color:var(--teleport);font-weight:bold}
+  .cell.t-gate{color:var(--gate)} .cell.t-pacman{color:var(--pac);font-weight:bold}
+  .cell.t-fruit{color:var(--fruit);font-weight:bold}
+  .cell.deadend{outline:2px solid #ff3030;outline-offset:-2px;z-index:1}
+  .cell.unreach{outline:2px solid #ff9020;outline-offset:-2px;z-index:1}
+  .cell.asym{outline:2px solid #b048ff;outline-offset:-2px;z-index:1}
+  .side{width:340px;display:flex;flex-direction:column;gap:10px}
+  .box{background:var(--panel);border:1px solid var(--border);border-radius:6px;padding:10px}
+  .box h2{font-size:13px;margin:0 0 8px;text-transform:uppercase;letter-spacing:1px;color:#9090a8}
+  .pal{display:grid;grid-template-columns:1fr 1fr;gap:5px}
+  .pal button{
+    background:#20202e;border:1px solid var(--border);color:var(--text);border-radius:4px;
+    padding:6px 8px;cursor:pointer;font-size:13px;text-align:left;display:flex;gap:8px;align-items:center
+  }
+  .pal button .g{font:16px Consolas,monospace;width:18px;text-align:center}
+  .pal button.active{border-color:var(--pac);background:#2e2e1a}
+  .row{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+  .row button,.row select,.row input[type=number]{
+    background:#20202e;border:1px solid var(--border);color:var(--text);border-radius:4px;
+    padding:6px 10px;cursor:pointer;font-size:13px
+  }
+  .row input[type=number]{width:58px;cursor:text}
+  .row button:hover{border-color:#555}
+  label.chk{font-size:13px;display:flex;gap:5px;align-items:center;cursor:pointer}
+  #status{font:12px Consolas,monospace;color:#9090a8;margin-top:6px;min-height:15px}
+  #stats{font:13px Consolas,monospace;line-height:1.6}
+  #issues div{font-size:13px;padding:2px 0}
+  .ok{color:#40d040} .warn{color:#ffb020} .err{color:#ff5050} .info{color:#60a0ff}
+  textarea{
+    width:100%;height:170px;background:#0a0a10;color:#c0e0c0;border:1px solid var(--border);
+    font:12px Consolas,monospace;white-space:pre;resize:vertical
+  }
+  .help{font-size:12px;color:#9090a8;line-height:1.5}
+  .help code{color:#c0c0d0}
+  /* ── build preview ── */
+  #buildPanels{display:flex;gap:18px;flex-wrap:wrap;background:#000;border:1px solid var(--border);padding:10px;overflow:auto}
+  .bcol .blabel{font:13px Consolas,monospace;margin-bottom:4px;text-align:center}
+  #bVisual,#bNav{display:grid;line-height:1;user-select:none}
+  .bc{width:16px;height:16px;display:flex;align-items:center;justify-content:center;font:13px/1 Consolas,monospace}
+  .bc.two{font-size:9px}
+  .bv-wall{color:var(--wall)} .bv-pellet{color:var(--pellet)} .bv-gate{color:var(--gate)} .bv-dim{color:#28283a}
+  .bn-zero{color:#1c1c28} .bn-c0{color:#ff7800} .bn-c3{color:#40d040} .bn-c4{color:#5080ff}
+  .bn-cage{color:#ffb8ff} .bn-tun{color:var(--tunnel)} .bn-tel{color:var(--teleport)}
+  .bn-U{color:#ffff40} .bn-L{color:#40ff40} .bn-D{color:#ff4040} .bn-R{color:#5080ff}
+  #bBanner{font:13px Consolas,monospace;color:var(--pac);min-height:17px;margin:6px 0}
+  #bLog{height:110px;overflow-y:auto;background:#0a0a10;border:1px solid var(--border);
+        font:12px Consolas,monospace;color:#80a080;padding:4px 8px;margin-top:8px}
+  input[type=range]{accent-color:var(--pac)}
+</style>
+</head>
+<body>
+<h1>Batch Pac-Man Level Editor <span style="font-size:12px;color:#9090a8">— exports mapRow[] block for NewPacGenQ.bat</span></h1>
+<div class="layout">
+  <div>
+    <div id="gridWrap"><div id="grid"></div></div>
+    <div id="status">&nbsp;</div>
+  </div>
+  <div class="side">
+    <div class="box">
+      <h2>Paint tools <span style="text-transform:none">(left-drag paints, right-drag = void)</span></h2>
+      <div class="pal" id="palette"></div>
+      <div class="row" style="margin-top:8px">
+        <label class="chk"><input type="checkbox" id="mirror" checked> Mirror L↔R</label>
+        <button id="undoBtn" title="Ctrl+Z">Undo</button>
+      </div>
+      <div class="help" style="margin-top:6px">Painting one half mirrors to the other. The ghost cage band down the middle (shaded amber) is locked &amp; not mirrored.</div>
+    </div>
+    <div class="box">
+      <h2>Map</h2>
+      <div class="row">
+        <button id="newBtn">New map…</button>
+        <button id="resetBtn">Load original maze</button>
+      </div>
+      <div class="row" style="margin-top:8px">
+        <button id="placeCageBtn" title="Stamp the ghost house at the given column/row">Place ghost cage</button>
+        <label class="chk">col <input type="number" id="cageX" min="5" style="width:54px"></label>
+        <label class="chk">gate row <input type="number" id="cageY" min="2" style="width:54px"></label>
+      </div>
+      <div id="cageStatus" style="font:12px Consolas,monospace;min-height:15px;margin-top:4px"></div>
+      <div id="stats" style="margin-top:8px"></div>
+    </div>
+    <div class="box">
+      <h2>Validation</h2>
+      <div id="issues"></div>
+    </div>
+  </div>
+</div>
+
+<div class="box" style="margin-top:14px;max-width:1400px">
+  <h2>Build preview — replays NewPacGenQ.bat (visual layout + AI navigation grid + pathfinding seeks)</h2>
+  <div class="row" style="margin-bottom:6px">
+    <button id="buildBtn">▶ Build</button>
+    <button id="buildFastBtn">⏭ Instant</button>
+    <button id="buildStopBtn">■ Stop</button>
+    <label class="chk">speed <input type="range" id="buildSpeed" min="1" max="60" value="8"></label>
+  </div>
+  <div id="bBanner">&nbsp;</div>
+  <div id="buildPanels">
+    <div class="bcol"><div class="blabel" style="color:#ffff40">Visual Layout</div><div id="bVisual"></div></div>
+    <div class="bcol"><div class="blabel" style="color:#40d0d0">AI Navigation Grid</div><div id="bNav"></div></div>
+  </div>
+  <div id="bLog"></div>
+</div>
+
+<div class="box" style="margin-top:14px;max-width:1400px">
+  <h2>Export / Import</h2>
+  <div class="row" style="margin-bottom:6px">
+    <select id="fmt">
+      <option value="bat">set "mapRow[N]=…" lines (paste into NewPacGenQ.bat)</option>
+      <option value="raw">raw maze rows</option>
+    </select>
+    <button id="genBtn">Generate</button>
+    <button id="copyBtn">Copy to clipboard</button>
+    <label class="chk">filename <input type="text" id="exportName" value="maze_export.txt" style="width:150px;cursor:text"></label>
+    <button id="dlBtn">Download</button>
+    <button id="importBtn">Import from box below</button>
+  </div>
+  <div class="row" style="margin-bottom:6px">
+    <button id="loadFileBtn">Import from file…</button>
+    <input type="file" id="fileInput" accept=".txt,.bat,.cmd,.dat,.map,text/plain" style="display:none">
+    <span id="importStatus" style="font:12px Consolas,monospace"></span>
+  </div>
+  <textarea id="io" spellcheck="false" placeholder="Export output appears here. To import: paste raw maze rows OR a block of  set &quot;mapRow[N]=...&quot;  lines, then click Import."></textarea>
+  <div class="help" style="margin-top:8px">
+    <b>Workflow:</b> paint → check Validation is clean → Generate → Copy → in <code>NewPacGenQ.bat</code> replace the whole
+    <code>set "mapRow[N]=…"</code> block (around lines 336–362) with the copied lines — delete any leftover old rows, the generator
+    detects height by the highest defined <code>mapRow</code> — then run <code>NewPacGenQ.bat</code> to build <code>pacMap02.dat</code>.<br>
+    <b>Characters:</b> walls are auto-drawn (╔═╦╗║╠╣╚╝ chosen from neighbours) · <code>·</code> pellet · <code>○</code> power pellet ·
+    <code>+</code> open path (no pellet) · <code>-</code> void (outside maze) · <code>t</code> tunnel (slow) · <code>T</code> teleport ·
+    <code>─</code> ghost-house gate · <code>P</code> Pac-Man spawn · <code>F</code> fruit spawn.<br>
+    <b>House rules:</b> the ghost cage is a locked 11×5 band (amber) — use <b>Place ghost cage</b> to move it, not the paint tools.
+    Outlines: red = dead end, orange = unreachable pellet, purple = breaks left/right mirror outside the cage band.
+  </div>
+</div>
+
+<script>
+"use strict";
+/* ── original maze from NewPacGenQ.bat v2.3 (lines 336-362) ───────────── */
+const ORIGINAL =
+`-╔══════════════╦═╦══════════════╗-
+-║··············║-║··············║-
+-║·╔═══╗·╔════╗·║-║·╔════╗·╔═══╗·║-
+-║○║---║·║----║·║-║·║----║·║---║○║-
+-║·╚═══╝·╚════╝·╚═╝·╚════╝·╚═══╝·║-
+-║·······························║-
+-║·╔═══╗·╔═╗·╔═══════╗·╔═╗·╔═══╗·║-
+-║·╚═══╝·║-║·╚══╗-╔══╝·║-║·╚═══╝·║-
+-║·······║-║····║-║····║-║·······║-
+-╚═════╗·║-╠═══+╚═╝+═══╣-║·╔═════╝-
+-------║·║-║+++++++++++║-║·║-------
+-══════╝·╚═╝+╔═══─═══╗+╚═╝·╚══════-
+Tttttttt·++++║+++++++║++++·tttttttT
+-══════╗·╔═╗+╚═══════╝+╔═╗·╔══════-
+-------║·║-║+++++F+++++║-║·║-------
+-╔═════╝·╚═╝+═══╦═╦═══+╚═╝·╚═════╗-
+-║··············║-║··············║-
+-║·╔═══╗·╔════╗·║-║·╔════╗·╔═══╗·║-
+-║·╚═╗-║·╚════╝·╚═╝·╚════╝·║-╔═╝·║-
+-║○··║-║·········P·········║-║··○║-
+-╠═╗·║-║·╔═╗·╔═══════╗·╔═╗·║-║·╔═╣-
+-╠═╝·╚═╝·║-║·╚══╗-╔══╝·║-║·╚═╝·╚═╣-
+-║·······║-║····║-║····║-║·······║-
+-║·╔═════╝-╚══╗·║-║·╔══╝-╚═════╗·║-
+-║·╚══════════╝·╚═╝·╚══════════╝·║-
+-║·······························║-
+-╚═══════════════════════════════╝-`;
+
+/* internal model: grid[y][x] holds a type-char; walls normalized to '#',
+   exact box-drawing glyph is recomputed from neighbours on render/export */
+const WALL='#';
+const TOOLS=[
+  {tc:WALL,name:'Wall',glyph:'═',cls:'t-wall'},
+  {tc:'·',name:'Pellet',glyph:'·',cls:'t-pellet'},
+  {tc:'○',name:'Power pellet',glyph:'○',cls:'t-power'},
+  {tc:'+',name:'Open path',glyph:'+',cls:'t-path'},
+  {tc:'-',name:'Void',glyph:'-',cls:'t-void'},
+  {tc:'t',name:'Tunnel (slow)',glyph:'t',cls:'t-tunnel'},
+  {tc:'T',name:'Teleport',glyph:'T',cls:'t-teleport'},
+  {tc:'─',name:'Ghost gate',glyph:'─',cls:'t-gate'},
+  {tc:'P',name:'Pac-Man spawn',glyph:'P',cls:'t-pacman'},
+  {tc:'F',name:'Fruit spawn',glyph:'F',cls:'t-fruit'},
+];
+const CLS={}; TOOLS.forEach(t=>CLS[t.tc]=t.cls);
+const SPECIAL='·○+-tT─PF';            // import: any other char = wall
+const WALKABLE='·○+tTPF';             // tiles Pac-Man can occupy
+const UNIQUE='PF─';                   // at most one of each on the map
+
+/* the maze size is fixed — imports are validated against the dimensions the
+   codebase ships with (derived from the bundled original so it's not a magic
+   number). The .bat generator + pacConfig HUD are tuned for exactly this. */
+const FIXED_H=ORIGINAL.split('\n').length;
+const FIXED_W=Math.max(...ORIGINAL.split('\n').map(r=>r.length));
+
+/* ghost cage = one canonical shape, placeable at any anchor. gx = gate column,
+   gy = gate row (the row holding ─). House box is (2*CAGE_HALF+1) wide: gy is
+   its top edge with the gate, gy+1 the interior/spawn row, gy+2 the bottom.
+   This matches the original maze's house exactly. */
+const CAGE_HALF=4;
+
+let W=0,H=0,grid=[],tool=WALL,mouseBtn=-1,undoStack=[];
+let cellEls=[];
+
+/* ── model ──────────────────────────────────────────────────────────── */
+function loadFromRows(rows){
+  H=rows.length; W=Math.max(...rows.map(r=>r.length));
+  grid=rows.map(r=>{
+    const a=r.padEnd(W,'-').split('');
+    return a.map(c=>SPECIAL.includes(c)?c:WALL);
+  });
+  buildGrid(); buildPreviewReset(); refresh();
+}
+/* walls are drawn as OUTLINES of solid regions (like the hand-drawn original),
+   not as pipes: two adjacent wall cells only get a connecting line when the
+   edge between them runs along something — an open corridor on one flank, or
+   pure void/out-of-bounds. Edges buried between wall mass stay unconnected,
+   which keeps 2-row solid blocks rendered as ═ instead of ╦/╩. */
+function cat(x,y){ // 'w' wall/gate, 'o' walkable, 'v' void or out of bounds
+  if(x<0||y<0||x>=W||y>=H) return 'v';
+  const c=grid[y][x];
+  if(c==='-') return 'v';
+  return WALKABLE.includes(c)?'o':'w';
+}
+function edge(ax,ay,bx,by){
+  if(cat(bx,by)!=='w') return false;
+  let f1,f2;                       // the two flank pairs alongside the edge
+  if(ay===by){ f1=[cat(ax,ay-1),cat(bx,by-1)]; f2=[cat(ax,ay+1),cat(bx,by+1)]; }
+  else       { f1=[cat(ax-1,ay),cat(bx-1,by)]; f2=[cat(ax+1,ay),cat(bx+1,by)]; }
+  const open=f=>f[0]==='o'||f[1]==='o', allVoid=f=>f[0]==='v'&&f[1]==='v';
+  return open(f1)||open(f2)||allVoid(f1)||allVoid(f2);
+}
+function wallGlyph(x,y){
+  const k=(edge(x,y,x,y-1)?8:0)|(edge(x,y,x+1,y)?4:0)|(edge(x,y,x,y+1)?2:0)|(edge(x,y,x-1,y)?1:0);
+  return {0:'═',1:'═',4:'═',5:'═',8:'║',2:'║',10:'║',
+          12:'╚',6:'╔',3:'╗',9:'╝',14:'╠',11:'╣',7:'╦',13:'╩',15:'╬'}[k];
+}
+function exportRows(){
+  return grid.map((row,y)=>row.map((c,x)=>c===WALL?wallGlyph(x,y):c).join(''));
+}
+function inStrip(x){           // mirror skips the cage's 11-wide center band
+  return Math.abs(x-cageCol) <= CAGE_HALF+1;   // 5 → 11 columns wide
+}
+function setCell(x,y,tc){
+  if(UNIQUE.includes(tc)){            // P / F / gate exist once: clear old spot
+    for(let yy=0;yy<H;yy++)for(let xx=0;xx<W;xx++)
+      if(grid[yy][xx]===tc) grid[yy][xx]=(tc==='─')?WALL:'+';
+  }
+  grid[y][x]=tc;
+}
+/* the ghost cage box is locked: interactive painting can't disturb it
+   (the programmatic stampCage / Place-cage path bypasses this). Rebuilt
+   from the current gate each refresh — see computeLocked(). */
+let lockedCells=new Set(), cageCol=-1;
+function computeLocked(){
+  lockedCells=new Set();
+  const g=find('─');
+  cageCol = g.length ? g[0][0] : Math.floor((W-1)/2);  // mirror band centers here
+  if(!g.length) return;                                // no cage → nothing locked
+  const [gx,gy]=g[0];
+  /* 11×5 block: the 9×3 house plus a one-cell ring (gate-node cell above,
+     fruit/exit cells below, and a column either side) */
+  for(let y=gy-1;y<=gy+3;y++)for(let x=gx-CAGE_HALF-1;x<=gx+CAGE_HALF+1;x++)
+    if(x>=0&&y>=0&&x<W&&y<H) lockedCells.add(x+','+y);
+}
+function paint(x,y,tc){
+  if(lockedCells.has(x+','+y)) return;                // cage box is read-only
+  setCell(x,y,tc);
+  const mx=W-1-x;
+  if(document.getElementById('mirror').checked && !UNIQUE.includes(tc)
+     && !inStrip(x) && mx!==x && !lockedCells.has(mx+','+y))
+    setCell(mx,y,tc);
+  refresh();
+}
+
+/* ── ghost cage placement (configurable anchor) ─────────────────────────
+   The cage used to be hardcoded to the maze center inside the New-map
+   scaffold. It's now a standalone shape stampable at any (gx,gy). */
+function cageBounds(gx,gy){            // tiles the cage occupies, incl. gate-node cell above
+  return {x0:gx-CAGE_HALF, x1:gx+CAGE_HALF, y0:gy-1, y1:gy+2};
+}
+function cageFits(gx,gy){              // must stay off the border ring (cols/rows 0 and max)
+  const b=cageBounds(gx,gy);
+  return b.x0>=1 && b.x1<=W-2 && b.y0>=1 && b.y1<=H-2;
+}
+function stampCage(gx,gy){
+  /* the gate ─ is unique: clear any previous one so re-placing the cage
+     elsewhere doesn't leave two gates (F is cleared by setCell below) */
+  for(let yy=0;yy<H;yy++)for(let xx=0;xx<W;xx++)
+    if(grid[yy][xx]==='─') grid[yy][xx]=WALL;
+  for(let x=gx-CAGE_HALF;x<=gx+CAGE_HALF;x++){
+    grid[gy][x]   = (x===gx) ? '─' : WALL;                               // house top + gate ─
+    grid[gy+1][x] = (x===gx-CAGE_HALF||x===gx+CAGE_HALF) ? WALL : '+';   // sides + spawn interior
+    grid[gy+2][x] = WALL;                                                // house bottom
+  }
+  grid[gy-1][gx]='+';                  // gate-node opening (becomes tile 10)
+  if(gy+3<=H-2) setCell(gx,gy+3,'F');  // fruit just below the house, as in the original
+}
+function snapshot(){
+  undoStack.push(grid.map(r=>r.join('')));
+  if(undoStack.length>80) undoStack.shift();
+}
+function undo(){
+  const s=undoStack.pop();
+  if(s){ grid=s.map(r=>r.split('')); refresh(); }
+}
+
+/* ── DOM grid ───────────────────────────────────────────────────────── */
+function buildGrid(){
+  const g=document.getElementById('grid');
+  g.style.gridTemplateColumns=`repeat(${W},22px)`;
+  g.innerHTML=''; cellEls=[];
+  for(let y=0;y<H;y++){
+    cellEls.push([]);
+    for(let x=0;x<W;x++){
+      const d=document.createElement('div');
+      d.className='cell'; d.dataset.x=x; d.dataset.y=y;
+      g.appendChild(d); cellEls[y].push(d);
+    }
+  }
+}
+function refresh(){
+  computeLocked();              // sets cageCol + lockedCells (validate/inStrip read them)
+  const probs=validate();
+  for(let y=0;y<H;y++)for(let x=0;x<W;x++){
+    const tc=grid[y][x], el=cellEls[y][x];
+    el.textContent=(tc===WALL)?wallGlyph(x,y):(tc==='-'?'-':tc);
+    let cls='cell '+(CLS[tc]||'t-wall');
+    if(lockedCells.has(x+','+y)) cls+=' locked';
+    if(probs.deadends.has(x+','+y)) cls+=' deadend';
+    if(probs.unreach.has(x+','+y)) cls+=' unreach';
+    if(probs.asym.has(x+','+y)) cls+=' asym';
+    el.className=cls;
+  }
+  localStorage.setItem('pacLevelEditor',exportRows().join('\n'));
+}
+
+/* ── validation ─────────────────────────────────────────────────────── */
+function find(tc){const r=[];for(let y=0;y<H;y++)for(let x=0;x<W;x++)if(grid[y][x]===tc)r.push([x,y]);return r;}
+function walkAt(x,y){return x>=0&&y>=0&&x<W&&y<H&&WALKABLE.includes(grid[y][x]);}
+
+function validate(){
+  const out=[],deadends=new Set(),unreach=new Set(),asym=new Set();
+  const add=(lvl,msg)=>out.push({lvl,msg});
+  const pac=find('P'),fruit=find('F'),gate=find('─'),tp=find('T');
+  let pel=0,pow=0,walk=0;
+  for(let y=0;y<H;y++)for(let x=0;x<W;x++){
+    const c=grid[y][x];
+    if(c==='·')pel++; if(c==='○')pow++; if(WALKABLE.includes(c))walk++;
+  }
+
+  pac.length===1?add('ok','Pac-Man spawn placed')
+    :add('err',pac.length===0?'No Pac-Man spawn (P) — generator needs exactly one':'Multiple Pac-Man spawns');
+  fruit.length===1?add('ok','Fruit spawn placed')
+    :add(fruit.length===0?'warn':'err',fruit.length===0?'No fruit spawn (F) — fruit system won\'t have a location':'Multiple fruit spawns');
+
+  if(W%2===0) add('warn',`Width ${W} is even — center column / mirror needs an odd width`);
+
+  if(gate.length!==1){
+    add('err',gate.length===0?'No ghost gate (─) — ghost house tiles can\'t be stamped':'Multiple ghost gates');
+  }else{
+    const [gx,gy]=gate[0];
+    /* off-center is allowed (configurable cage placement), but warn: it breaks
+       L↔R mirror symmetry and the arcade-centered layout the HUD assumes */
+    if(W%2===1 && gx!==(W-1)/2) add('warn',`Ghost gate at x=${gx} is off the center column (x=${(W-1)/2}) — breaks L↔R mirror`);
+    else add('ok',`Ghost gate at ${gx},${gy}`);
+    if(!walkAt(gx,gy-1)) add('err','Cell above the gate must be open path (+) — it becomes the gate node (tile 10)');
+    if(!(walkAt(gx-1,gy+1)&&walkAt(gx,gy+1)&&walkAt(gx+1,gy+1)))
+      add('err','The 3 cells below the gate must be open path (+) — Pinky/Inky/Clyde spawns (tiles 11/12/14)');
+  }
+
+  if(tp.length===0) add('err','No teleports — the maze always needs a horizontal tunnel (T pair)');
+  else if(tp.length!==2) add('err',`${tp.length} teleports — must be exactly 2 (a left/right pair)`);
+  else{
+    if(tp[0][1]!==tp[1][1]) add('err','Teleports must be on the same row (horizontal only)');
+    else if(!((tp[0][0]===0&&tp[1][0]===W-1)||(tp[1][0]===0&&tp[0][0]===W-1)))
+      add('warn','Teleports are usually on the outermost columns (x=0 and x='+(W-1)+')');
+    else add('ok','Teleport pair OK');
+  }
+
+  /* mirror symmetry outside the cage band (left half vs right half) */
+  let asymCount=0;
+  for(let y=0;y<H;y++)for(let x=0;x<W;x++){
+    if(inStrip(x)||x>=W-1-x) continue;
+    const a=grid[y][x],b=grid[y][W-1-x];
+    if(a==='P'||a==='F'||b==='P'||b==='F') continue;   // unique tiles have no twin
+    if(a!==b){asymCount++;asym.add(x+','+y);asym.add((W-1-x)+','+y);}
+  }
+  asymCount?add('warn',`${asymCount} cell pair(s) break the L↔R mirror outside the cage band (purple outline)`)
+           :add('ok','Left/right halves mirror outside cage band');
+
+  /* reachability: BFS from P through walkable tiles, teleports jump */
+  if(pac.length===1){
+    const seen=new Set([pac[0].join(',')]),q=[pac[0]];
+    while(q.length){
+      const [x,y]=q.pop();
+      const nb=[[x+1,y],[x-1,y],[x,y+1],[x,y-1]];
+      if(grid[y][x]==='T'&&tp.length===2){
+        const o=tp.find(p=>p[0]!==x||p[1]!==y); if(o)nb.push(o);
+      }
+      for(const [nx,ny] of nb)
+        if(walkAt(nx,ny)&&!seen.has(nx+','+ny)){seen.add(nx+','+ny);q.push([nx,ny]);}
+    }
+    let bad=0;
+    for(const [x,y] of [...find('·'),...find('○')])
+      if(!seen.has(x+','+y)){bad++;unreach.add(x+','+y);}
+    bad?add('err',`${bad} pellet(s) unreachable from Pac-Man (orange outline)`)
+       :add('ok','All pellets reachable');
+
+    /* dead ends — classic Pac-Man has none; only check reachable cells, T wraps */
+    let de=0;
+    for(const key of seen){
+      const [x,y]=key.split(',').map(Number);
+      if(grid[y][x]==='T')continue;
+      let n=0;
+      if(walkAt(x+1,y))n++; if(walkAt(x-1,y))n++; if(walkAt(x,y+1))n++; if(walkAt(x,y-1))n++;
+      if(n<2){de++;deadends.add(key);}
+    }
+    de?add('warn',`${de} dead end(s) (red outline) — classic mazes have none`)
+      :add('ok','No dead ends');
+  }
+
+  if(H>27) add('warn',`Height ${H} > 27 — the maze isn't meant to get taller`);
+  if(W>52) add('warn',`Width ${W} > 52 (1.5× original) — beyond the planned maximum`);
+  if(W!==35||H!==27) add('info',`Size ${W}×${H} differs from 35×27 — HUD positions in pacConfig.bat are tuned for 35×27`);
+
+  document.getElementById('issues').innerHTML=
+    out.map(i=>`<div class="${i.lvl}">${{ok:'✔',warn:'⚠',err:'✖',info:'ℹ'}[i.lvl]} ${i.msg}</div>`).join('');
+  document.getElementById('stats').textContent=
+    `size      ${W} × ${H}\npellets   ${pel}\npower     ${pow}\nwalkable  ${walk}`;
+  return {deadends,unreach,asym};
+}
+
+/* ── build simulation — faithful replay of NewPacGenQ.bat ───────────── */
+/*SIM-BEGIN*/
+/* bitsumLookup / cornerRedirect / scan order / seek rules copied from
+   NewPacGenQ.bat v2.3 — bitsum flags U=1,R=2,D=4,L=8; values:
+   1 straight, 2 tunnel, 3 T-junction, 4 four-way, 5-8 corners, 9 teleport,
+   10 gate node, 11/12/14 cage forced tiles. Seeks abort after 20 steps,
+   pass through corners with redirect, wrap at teleports, stop at 3/4. */
+const BITSUM={0:1,1:1,2:1,3:5,4:1,5:1,6:6,7:3,8:1,9:7,10:1,11:3,12:8,13:3,14:3,15:4};
+const REDIR={5:{D:'R',L:'U'},6:{U:'R',L:'D'},7:{D:'L',R:'U'},8:{U:'L',R:'D'}};
+const DIRS=['U','L','D','R'];                    // ALL_DIRECTIONS order
+const STEP={U:[0,-1],L:[-1,0],D:[0,1],R:[1,0]};
+function simulate(){
+  const ops=[],coord={},nodes=[null];
+  const map=grid.map(row=>row.map(c=>(c==='-'||c===WALL)?0:(c==='T'?9:1)));
+  ops.push({t:'banner',msg:'Rendering visual maze layout...'});
+  for(let y=0;y<H;y++) ops.push({t:'visualRow',y});
+  ops.push({t:'banner',msg:'Analyzing intersections and creating navigation nodes...'});
+  for(let y=0;y<H;y++){map[y][0]=0;map[y][W-1]=0;}   // NodeInitAndID boundaries
+  for(let y=1;y<=H-2;y++)for(let x=1;x<=W-2;x++){
+    if(map[y][x]===0)continue;
+    let count=0,bits=0;
+    if(map[y-1][x]!==0){count++;bits+=1;}
+    if(map[y][x-1]!==0){count++;bits+=8;}
+    if(map[y+1][x]!==0){count++;bits+=4;}
+    if(map[y][x+1]!==0){count++;bits+=2;}
+    const v=BITSUM[bits]??1;
+    map[y][x]=v;
+    if(count>=3){
+      const nd={id:nodes.length,x,y,U:-1,L:-1,D:-1,R:-1,distU:999,distL:999,distD:999,distR:999};
+      if(bits===7)nd.L=0; if(bits===11)nd.D=0; if(bits===13)nd.R=0; if(bits===14)nd.U=0;
+      coord[x+','+y]=nd.id; nodes.push(nd);
+    }
+    ops.push({t:'cell',x,y,v,c:count===4?'c4':count===3?'c3':'c0'});
+  }
+  const gate=find('─');
+  if(gate.length===1){
+    const[gx,gy]=gate[0];
+    ops.push({t:'banner',msg:'Stamping ghost cage tiles...'});
+    for(const [sx,sy,sv] of [[gx,gy-1,10],[gx,gy,11],[gx-1,gy+1,12],[gx,gy+1,11],[gx+1,gy+1,14]]){
+      if(map[sy]&&map[sy][sx]!==undefined){map[sy][sx]=sv;ops.push({t:'cell',x:sx,y:sy,v:sv,c:'cage'});}
+    }
+  }
+  ops.push({t:'banner',msg:'Processing special features (tunnels/teleports)...'});
+  for(const[x,y]of find('t')){map[y][x]=2;ops.push({t:'cell',x,y,v:2,c:'tun'});}
+  for(const[x,y]of find('T')){map[y][x]=9;ops.push({t:'cell',x,y,v:9,c:'tel'});}
+  ops.push({t:'banner',msg:'Building AI pathfinding network...'});
+  for(let i=1;i<nodes.length;i++){
+    const nd=nodes[i];
+    for(const d of DIRS){
+      if(nd[d]!==-1)continue;
+      let dir=d,cx=nd.x,cy=nd.y,mc=0;
+      while(mc<=20){
+        const nx=cx+STEP[dir][0],ny=cy+STEP[dir][1];
+        const v=(map[ny]&&map[ny][nx]!==undefined)?map[ny][nx]:0;
+        if(v===0)break;
+        cx=nx;cy=ny;
+        ops.push({t:'seek',x:cx,y:cy,v,d});
+        if(v===3||v===4){
+          nd[d]=coord[cx+','+cy];nd['dist'+d]=mc;
+          ops.push({t:'log',msg:`node ${String(i).padStart(2)} ─${d}→ node ${String(nd[d]).padStart(2)}  (dist ${mc})`});
+          break;
+        }
+        if(v>=5&&v<=8){const r=REDIR[v][dir];if(r)dir=r;}
+        else if(v===9){if(dir==='L')cx=W-1;else if(dir==='R')cx=0;}
+        mc++;
+      }
+    }
+  }
+  let conns=0; for(let i=1;i<nodes.length;i++)for(const d of DIRS)if(nodes[i][d]>0)conns++;
+  ops.push({t:'banner',msg:`Done — ${nodes.length-1} nodes, ${conns} connections`});
+  return {ops,nodes,coord,map};
+}
+/*SIM-END*/
+
+/* ── build preview UI ───────────────────────────────────────────────── */
+let bVis=[],bNav=[],bTimer=null,bOps=[],bIdx=0;
+function buildPreviewReset(){
+  if(bTimer){clearInterval(bTimer);bTimer=null;}
+  bOps=[];bIdx=0;
+  document.getElementById('bBanner').textContent=' ';
+  document.getElementById('bLog').innerHTML='';
+  for(const[id,store]of[['bVisual',bVis=[]],['bNav',bNav=[]]]){
+    const el=document.getElementById(id);
+    el.style.gridTemplateColumns=`repeat(${W},16px)`;
+    el.innerHTML='';
+    for(let y=0;y<H;y++){store.push([]);
+      for(let x=0;x<W;x++){
+        const d=document.createElement('div');d.className='bc';
+        el.appendChild(d);store[y].push(d);
+      }
+    }
+  }
+}
+function applyOp(op){
+  if(op.t==='banner'){document.getElementById('bBanner').textContent=op.msg;return;}
+  if(op.t==='log'){
+    const l=document.getElementById('bLog'),d=document.createElement('div');
+    d.textContent=op.msg;l.appendChild(d);l.scrollTop=l.scrollHeight;return;
+  }
+  if(op.t==='visualRow'){
+    const rows=exportRows();
+    for(let x=0;x<W;x++){
+      const tc=grid[op.y][x],el=bVis[op.y][x];
+      /* generator paints spawns/path/tunnels/teleports near-black on the visual side */
+      if(tc===WALL){el.textContent=rows[op.y][x];el.className='bc bv-wall';}
+      else if(tc==='·'||tc==='○'){el.textContent=tc;el.className='bc bv-pellet';}
+      else if(tc==='─'){el.textContent=tc;el.className='bc bv-gate';}
+      else if(tc==='-'){el.textContent='';}
+      else{el.textContent=(tc==='P'||tc==='F')?'+':tc;el.className='bc bv-dim';}
+    }
+    return;
+  }
+  /* cell / seek → nav grid */
+  const el=bNav[op.y][op.x];
+  el.textContent=op.v;
+  el.className='bc '+(op.v>9?'two ':'')+(op.t==='seek'?'bn-'+op.d:'bn-'+op.c);
+}
+function startBuild(instant){
+  if(find('─').length!==1){alert('Place exactly one ghost gate (─) before building.');return;}
+  buildPreviewReset();
+  /* show 0s like the generator's nav grid baseline */
+  for(let y=0;y<H;y++)for(let x=0;x<W;x++){bNav[y][x].textContent='0';bNav[y][x].className='bc bn-zero';}
+  bOps=simulate().ops;bIdx=0;
+  if(instant){while(bIdx<bOps.length)applyOp(bOps[bIdx++]);return;}
+  bTimer=setInterval(()=>{
+    const n=+document.getElementById('buildSpeed').value;
+    for(let k=0;k<n&&bIdx<bOps.length;k++)applyOp(bOps[bIdx++]);
+    if(bIdx>=bOps.length){clearInterval(bTimer);bTimer=null;}
+  },30);
+}
+document.getElementById('buildBtn').onclick=()=>startBuild(false);
+document.getElementById('buildFastBtn').onclick=()=>startBuild(true);
+document.getElementById('buildStopBtn').onclick=()=>{if(bTimer){clearInterval(bTimer);bTimer=null;}};
+
+/* ── export / import ────────────────────────────────────────────────── */
+function generate(){
+  const rows=exportRows();
+  const fmt=document.getElementById('fmt').value;
+  document.getElementById('io').value =
+    fmt==='bat' ? rows.map((r,i)=>`    set "mapRow[${i}]=${r}"`).join('\n')
+                : rows.join('\n');
+}
+/* parse either format, detecting it from the content:
+   a block of  set "mapRow[N]=…"  lines, else raw maze rows.
+   returns {rows} on success or {error} with a clear message. */
+function parseMapText(txt){
+  const m=[...txt.matchAll(/set\s+"mapRow\[(\d+)\]=([^"]*)"/g)];
+  if(m.length){
+    const rows=[];
+    m.forEach(x=>rows[+x[1]]=x[2]);
+    for(let i=0;i<rows.length;i++) if(rows[i]===undefined) return {error:`mapRow[${i}] is missing — the block isn't contiguous`};
+    return {rows,fmt:'bat'};
+  }
+  const rows=txt.split(/\r?\n/).map(r=>r.replace(/\s+$/,'')).filter(r=>r.length);
+  if(!rows.length) return {error:'no maze rows found'};
+  return {rows,fmt:'raw'};
+}
+function importIO(){
+  const res=parseMapText(document.getElementById('io').value);
+  if(res.error){alert('Import failed: '+res.error);return;}
+  snapshot(); loadFromRows(res.rows);
+}
+/* sensible default + guaranteed extension for the export filename */
+function exportFilename(){
+  let name=(document.getElementById('exportName').value||'').trim();
+  if(!name) name='maze_export.txt';
+  if(!/\.[a-z0-9]+$/i.test(name)) name+='.txt';   // append .txt if no extension given
+  return name;
+}
+const exportedNames=new Set();   // session memory so we can warn on re-use
+
+/* ── UI wiring ──────────────────────────────────────────────────────── */
+const palDiv=document.getElementById('palette');
+TOOLS.forEach(t=>{
+  const b=document.createElement('button');
+  b.innerHTML=`<span class="g ${t.cls}">${t.glyph}</span>${t.name}`;
+  b.onclick=()=>{tool=t.tc;[...palDiv.children].forEach(c=>c.classList.remove('active'));b.classList.add('active');};
+  if(t.tc===tool)b.classList.add('active');
+  palDiv.appendChild(b);
+});
+
+const gridEl=document.getElementById('grid');
+gridEl.addEventListener('contextmenu',e=>e.preventDefault());
+gridEl.addEventListener('mousedown',e=>{
+  const c=e.target.closest('.cell'); if(!c)return;
+  mouseBtn=e.button; snapshot();
+  paint(+c.dataset.x,+c.dataset.y, e.button===2?'-':tool);
+});
+gridEl.addEventListener('mouseover',e=>{
+  const c=e.target.closest('.cell'); if(!c)return;
+  const x=+c.dataset.x,y=+c.dataset.y;
+  document.getElementById('status').textContent=`x=${x} y=${y}  char: ${grid[y][x]===WALL?wallGlyph(x,y):grid[y][x]}`;
+  if(mouseBtn===0)paint(x,y,tool);
+  else if(mouseBtn===2)paint(x,y,'-');
+});
+window.addEventListener('mouseup',()=>mouseBtn=-1);
+window.addEventListener('keydown',e=>{
+  if(e.ctrlKey&&e.key.toLowerCase()==='z'){e.preventDefault();undo();}
+});
+document.getElementById('mirror').onchange=refresh;
+
+document.getElementById('undoBtn').onclick=undo;
+document.getElementById('genBtn').onclick=generate;
+document.getElementById('importBtn').onclick=importIO;
+document.getElementById('resetBtn').onclick=()=>{snapshot();loadFromRows(ORIGINAL.split('\n'));};
+document.getElementById('newBtn').onclick=()=>{
+  let w=parseInt(prompt('Width (35 original, up to ~52):','35'),10);
+  const h=parseInt(prompt('Height (stays 27):','27'),10);
+  if(!w||!h||w<15||h<15)return;
+  if(w%2===0)w++;                          // center column needs odd width
+  snapshot();
+  const c=(w-1)/2, rows=[];
+  for(let y=0;y<h;y++){
+    let r='';
+    for(let x=0;x<w;x++){
+      if(x===0||x===w-1)r+='-';                       // void frame like the original
+      else if(y===0||y===h-1||x===1||x===w-2)r+='═';  // border wall (auto-tiled on render)
+      else r+='·';
+    }
+    rows.push(r);
+  }
+  loadFromRows(rows);                                  // build the model first
+  /* scaffold the invariants: centered cage (via stampCage), tunnel row, P */
+  if(h>=22){
+    for(let x=c-5;x<=c+5;x++)grid[10][x]='+';          // gate-node corridor
+    for(let x=1;x<w-1;x++)                             // tunnel row across full width
+      grid[12][x] = (x<=7||x>=w-8) ? 't' : '+';
+    grid[12][0]='T'; grid[12][w-1]='T';
+    stampCage(c,11);                                   // house carves rows 11-13, F below
+    setCell(c,19,'P');
+    refresh();
+  }
+};
+document.getElementById('copyBtn').onclick=()=>{
+  const ta=document.getElementById('io');
+  if(!ta.value)generate();
+  ta.select();
+  navigator.clipboard?.writeText(ta.value).catch(()=>document.execCommand('copy'));
+};
+document.getElementById('dlBtn').onclick=()=>{
+  if(!document.getElementById('io').value)generate();
+  const name=exportFilename();
+  /* a browser can't read the user's disk, so a true overwrite check is
+     impossible — warn if we already wrote this name earlier this session. */
+  if(exportedNames.has(name) &&
+     !confirm(`You already downloaded "${name}" this session. Save again? `+
+              `(Your browser may overwrite it or add a suffix.)`)) return;
+  exportedNames.add(name);
+  const blob=new Blob([document.getElementById('io').value],{type:'text/plain;charset=utf-8'});
+  const a=document.createElement('a');
+  a.href=URL.createObjectURL(blob); a.download=name; a.click();
+  URL.revokeObjectURL(a.href);
+};
+
+/* ── import from a file on disk (feature: Import) ─────────────────────── */
+const fileInput=document.getElementById('fileInput');
+const importStatusEl=document.getElementById('importStatus');
+const setImportStatus=(cls,msg)=>{importStatusEl.className=cls;importStatusEl.textContent=msg;};
+document.getElementById('loadFileBtn').onclick=()=>fileInput.click();
+fileInput.onchange=e=>{
+  const f=e.target.files[0]; if(!f)return;
+  const reader=new FileReader();
+  reader.onerror=()=>setImportStatus('err','✖ Could not read the file');
+  reader.onload=()=>{
+    const res=parseMapText(reader.result);
+    if(res.error){setImportStatus('err','✖ Parse error: '+res.error);return;}
+    const h=res.rows.length, wMax=Math.max(...res.rows.map(r=>r.length));
+    /* the maze size is fixed — reject anything that isn't the defined grid */
+    if(wMax!==FIXED_W||h!==FIXED_H){
+      setImportStatus('err',`✖ Rejected: ${wMax}×${h} doesn't match the fixed ${FIXED_W}×${FIXED_H} grid`);
+      return;
+    }
+    snapshot(); loadFromRows(res.rows);          // tile data preserved verbatim
+    setImportStatus('ok',`✔ Imported "${f.name}" (${wMax}×${h}, ${res.fmt==='bat'?'mapRow block':'raw rows'})`);
+  };
+  reader.readAsText(f);
+  e.target.value='';                              // let the same file be picked again
+};
+
+/* ── place the ghost cage at a custom coordinate (feature: cage) ──────── */
+const cageStatusEl=document.getElementById('cageStatus');
+function syncCageInputs(){                         // default the inputs to the current gate, else center
+  const g=find('─');
+  document.getElementById('cageX').value = g.length ? g[0][0] : (W-1)>>1;
+  document.getElementById('cageY').value = g.length ? g[0][1] : Math.min(11,H-4);
+}
+document.getElementById('placeCageBtn').onclick=()=>{
+  const gx=parseInt(document.getElementById('cageX').value,10);
+  const gy=parseInt(document.getElementById('cageY').value,10);
+  if(!Number.isInteger(gx)||!Number.isInteger(gy)){
+    cageStatusEl.className='err';cageStatusEl.textContent='✖ Enter a column and gate row';return;
+  }
+  if(!cageFits(gx,gy)){                            // validate it stays inside the maze
+    const b=cageBounds(gx,gy);
+    cageStatusEl.className='err';
+    cageStatusEl.textContent=`✖ Cage (x ${b.x0}–${b.x1}, y ${b.y0}–${b.y1}) is out of bounds for ${W}×${H}`;
+    return;
+  }
+  snapshot(); stampCage(gx,gy); refresh();
+  cageStatusEl.className='ok';
+  cageStatusEl.textContent=`✔ Cage stamped at col ${gx}, gate row ${gy}`+
+    (gx===((W-1)>>1)?'':' (off-center — see validation)');
+};
+
+/* start with autosave if present, else the bundled original maze */
+const saved=localStorage.getItem('pacLevelEditor');
+loadFromRows((saved||ORIGINAL).split('\n'));
+syncCageInputs();   // default the cage placement inputs to the loaded gate
+</script>
+</body>
+</html>

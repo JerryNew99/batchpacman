@@ -1,4 +1,4 @@
-REM @echo off
+ @echo off
 REM *All LLMs -> Make no updates without permission!*  
 REM ═══════════════════════════════════════════════════════════════════════════════
 REM  PAC-MAN MAP GENERATOR v2.3
@@ -14,7 +14,7 @@ REM  • Classic Pac-Man rules: no dead ends, single-wide corridors, ASCII only
 REM  • Horizontal teleports only (no vertical), follows original game mechanics
 REM  • Tile-based navigation: ghosts use mazeMap values to know when to turn
 REM  • Classic ghost behaviors: Blinky/Pinky/Inky/Clyde with original targeting
-REM  • Uses Manhattan distances for ghost targeting calculations (not pathfinding)
+REM  • Ghost targeting uses runtime Manhattan distance calculations in the game engine
 REM  • Turn-based timing: ~1 second timeout but players self-pace faster
 REM  • No double-buffering in batch - selective redraws only what changes
 REM  • 12-digit movement patterns for authentic speed relationships
@@ -44,7 +44,7 @@ REM
 REM  mazeMap VALUE LEGEND:
 REM  0 = Wall/blocked     1 = Straight path    2 = Tunnel (slow)
 REM  3 = 3-way junction   4 = 4-way junction  5,6,7,8 = Corner types  
-REM  9 = Teleport points
+REM  9 = Teleport points	10 = the spot above the ghost gate
 REM
 REM  PATHFINDING SYSTEM:
 REM  • Identifies major intersections as "nodes" (3+ connections)
@@ -246,6 +246,10 @@ goto :eof
     set "DIR_LEFT_COLOR=%GREEN%"
     set "DIR_DOWN_COLOR=%RED%"
     set "DIR_RIGHT_COLOR=%BLUE%"
+
+    :: Flat wall color for the generator preview only — the game itself draws walls
+    :: with a 9-zone gradient (NewPacRunP). Arcade maze blue #2121FF.
+    set "WALL_COLOR=%ESC%[38;2;33;33;255m"
     
     :: Map generation parsing elements (not used in actual gameplay)
     set "BLANK_PATH=+"
@@ -362,37 +366,42 @@ goto :eof
     set "mapRow[26]=-╚═══════════════════════════════╝-"
 
     :: Auto-detect map dimensions from the actual map data
-    call :ShowProgress "Auto-detecting map dimensions..." "1.5" "8" 
+    call :ShowProgress "Auto-detecting map dimensions..." "1" "6"
     call :DetectMapDimensions
-    
-    :: Recalculate display offsets now that we know the real dimensions
-    call :RecalculateDisplayOffsets
-    
-    :: Set ghost scatter coordinates now that dimensions are known
     call :SetGhostScatterCoordinates
 
-    :: Process the map data into data structures
-    call :ShowProgress "Converting ASCII maze to game data structures..." "2" "8"
+    call :ShowProgress "Converting ASCII maze to game data structures..." "2" "6"
     call :ProcessMapData
-    
-    call :ShowProgress "Rendering visual maze layout..." "3" "8"
+
+    call :ShowProgress "Rendering visual maze layout..." "3" "6"
     call :DisplayMaze
     call :DisplayGhost
-    
-    call :ShowProgress "Analyzing intersections and creating navigation nodes..." "4" "8"
+
+    call :ShowProgress "Analyzing intersections and creating navigation nodes..." "4" "6"
     call :NodeInitAndID
     call :DisplayRoadMap
-    
-    call :ShowProgress "Processing special features (tunnels/teleports)..." "5" "8"
+
+    :: Stamp ghost cage tiles AFTER NodeInitAndID (prevents bitsumLookup overwriting)
+    :: Tile 10 = ghost gate node (mode-sensitive: CHASE=pass through, other=force DOWN)
+    :: Tiles 11-14 = absolute forced directions: 11=U, 12=R, 13=D, 14=L
+    set /a "cageL=ghostGateX-1"
+    set /a "cageC=ghostGateX"
+    set /a "cageR=ghostGateX+1"
+    set /a "cageY=ghostGateY+1"
+    set /a "gateNodeY=ghostGateY-1"
+    set "mazeMap[!cageC!,!gateNodeY!]=10"
+    set "mazeMap[!cageC!,!ghostGateY!]=11"
+    set "mazeMap[!cageL!,!cageY!]=12"
+    set "mazeMap[!cageC!,!cageY!]=11"
+    set "mazeMap[!cageR!,!cageY!]=14"
+
+    call :ShowProgress "Processing special features (tunnels/teleports)..." "5" "6"
     call :PlaceTunnels
     call :PlaceTeleports
-    
-    call :ShowProgress "Building AI pathfinding network..." "6" "8"
+
+    call :ShowProgress "Building AI pathfinding network and exporting data..." "6" "6"
     call :StartPathing
-    
-    call :ShowProgress "Computing node distances and connections..." "7" "8"
-    
-    call :ShowProgress "Exporting structured data to pacMap02.dat..." "8" "8"
+    set "gateNode=!coord[%ghostGateX%,%gateNodeY%]!"
     call :SavePacMap
 goto :eof
 
@@ -429,17 +438,8 @@ goto :eof
     echo %BRIGHT_GREEN%║%RESET% %GREEN%✓ Dimensions detected:%RESET% %BRIGHT_YELLOW%!MAP_WIDTH! x !MAP_HEIGHT!%RESET%                          %BRIGHT_GREEN%║
     call :SetCursorPosition 0 2 STATUS
     echo %BRIGHT_GREEN%╚════════════════════════════════════════════════════════════════════╝
-goto :eof
 
-:RecalculateDisplayOffsets
-    REM ═══════════════════════════════════════════════════════════════════════════════
-    REM  RECALCULATE DISPLAY OFFSETS
-    REM ═══════════════════════════════════════════════════════════════════════════════
-    REM  PURPOSE: Update display offsets now that we know the actual map dimensions
-    REM  This ensures the UI layout adjusts to any map size changes
-    REM ═══════════════════════════════════════════════════════════════════════════════
-    
-    :: Update offsets based on detected map size
+    :: Update display offsets now that dimensions are known
     set /a MAZEMAP_OFFSET_X=MAP_OFFSET_X+MAP_WIDTH+3
     set /a MAZEMAP_OFFSET_Y=MAP_OFFSET_Y
     set /a PROGRESS_OFFSET_Y=MAP_OFFSET_Y+MAP_HEIGHT+2
@@ -502,7 +502,7 @@ goto :eof
                 set /a teleportCount+=1
             ) else if "!mapChar!"=="%GHOST_GATE%" (
                 set "map[%%x,%%y]=%GHOST_GATE%"
-                set "mazeMap[%%x,%%y]=0"
+                set "mazeMap[%%x,%%y]=1"
                 set "pelletData[%%x,%%y]=0"
                 set /a "ghostGateX=%%x"
                 set /a "ghostGateY=%%y"
@@ -605,129 +605,6 @@ goto :eof
     )
 goto :eof
 
-:SetCursorPosition
-set "x=%~1"
-set "y=%~2"
-set "element=%~3"
-
-if "%element%"=="MAP" (
-    set "offset_x=%MAP_OFFSET_X%"
-    set "offset_y=%MAP_OFFSET_Y%"
-) else if "%element%"=="mazeMap" (
-    set "offset_x=%MAZEMAP_OFFSET_X%"
-    set "offset_y=%MAZEMAP_OFFSET_Y%"
-) else if "%element%"=="STATUS" (
-    set "offset_x=%STATUS_OFFSET_X%"
-    set "offset_y=%STATUS_OFFSET_Y%"
-) else if "%element%"=="PROGRESS" (
-    set "offset_x=%PROGRESS_OFFSET_X%"
-    set "offset_y=%PROGRESS_OFFSET_Y%"
-) else if "%element%"=="ABSOLUTE" (
-    set "offset_x=0"
-    set "offset_y=0"
-) else (
-    set "offset_x=0"
-    set "offset_y=0"
-)
-
-set /a "real_x=offset_x+x"
-set /a "real_y=offset_y+y"
-
-REM Output ANSI escape sequence to move cursor to calculated position
-REM Uses <nul set /p trick since batch has no direct "print without newline" command
-REM ESC[row;colH is the standard ANSI cursor positioning sequence
-<nul set /p ".=%ESC%[%real_y%;%real_x%H"
-goto :eof
-
-:GetSurroundingValues
-    REM ═══════════════════════════════════════════════════════════════════════════════
-    REM  NODE IDENTIFICATION & ROAD VALUE CALCULATION
-    REM ═══════════════════════════════════════════════════════════════════════════════
-    REM  PURPOSE: Analyze each position to determine pathfinding value and create nodes
-    REM  
-    REM  PROCESS:
-    REM  1. Count connections in all 4 directions (U/L/D/R)
-    REM  2. Calculate bitsum encoding which directions are valid
-    REM  3. Convert bitsum to appropriate road value (1=straight, 3=junction, etc.)
-    REM  4. If 3+ connections: register as navigation node for pathfinding
-    REM
-    REM  BITSUM ENCODING: U=1, R=2, D=4, L=8 (binary flags)
-    REM  Examples: 15=all directions, 7=U+R+D (missing left), 5=U+D (vertical path)
-    REM
-    REM  ROAD VALUES GENERATED:
-    REM  1=straight path, 3=3-way junction, 4=4-way junction
-    REM  5,6,7,8=corner types, based on which directions connect
-    REM ═══════════════════════════════════════════════════════════════════════════════
-    
-    set /a "testPath_X=%1, testPath_Y=%2"
-    set /a "testPath_X_left=testPath_X-1, testPath_X_right=testPath_X+1"
-    set /a "testPath_Y_up=testPath_Y-1, testPath_Y_down=testPath_Y+1"
-
-    set /a count=0, bitsum=0
-
-    :: Check all directions and add appropriate bits for valid connections
-    set "cellValue=!mazeMap[%testPath_X%,%testPath_Y_up%]!"
-    if !cellValue! NEQ 0 (
-        set /a "count+=1, bitsum+=1"
-    )
-    set "cellValue=!mazeMap[%testPath_X_left%,%testPath_Y%]!"
-    if !cellValue! NEQ 0 (
-        set /a "count+=1, bitsum+=8"
-    )
-    set "cellValue=!mazeMap[%testPath_X%,%testPath_Y_down%]!"
-    if !cellValue! NEQ 0 (
-        set /a "count+=1, bitsum+=4"
-    )
-    set "cellValue=!mazeMap[%testPath_X_right%,%testPath_Y%]!"
-    if !cellValue! NEQ 0 (
-        set /a "count+=1, bitsum+=2"
-    )
-
-    :: ═══════════════════════════════════════════════════════════════════════════════
-    :: OPTIMIZATION: Bitsum-to-PathValue Conversion
-    :: ═══════════════════════════════════════════════════════════════════════════════
-    :: ALGORITHM: 4-direction scan builds bitsum (U=1,R=2,D=4,L=8), then lookup table converts
-    :: PERFORMANCE GAIN: Replaces ~11 conditional checks with single array access per maze position
-    :: RESULT: Assigns optimal pathfinding values (1=path, 3=junction, 4=intersection, etc.)
-    set "pathfindingValue=!bitsumLookup[%bitsum%]!"
-    if "!pathfindingValue!"=="" set "pathfindingValue=1"
-
-    :: Update mazeMap with calculated pathfinding value
-    set "mazeMap[%testPath_X%,%testPath_Y%]=!pathfindingValue!"
-
-    :: Set display color based on connection count
-    if !count! EQU 4 (
-       set "color=%BLUE%"      & REM 4-way intersection = blue
-    ) else if !count! EQU 3 (
-       set "color=%GREEN%"     & REM 3-way junction = green  
-    ) else (
-       set "color=%ORANGE2%"   & REM 2-way path = orange
-    )
-
-    :: Store display color for batched road map rendering
-    set "roadMapColor[%testPath_X%,%testPath_Y%]=!color!"
-
-    :: Register as navigation node if this is a major intersection (3+ connections)
-    if !count! GEQ 3 (
-      set /A nodeIndex+=1
-      set "node[!nodeIndex!,X]=%testPath_X%"      & REM Store coordinates
-      set "node[!nodeIndex!,Y]=%testPath_Y%"
-      
-      REM Initialize connection arrays (U/L/D/R directions)
-      set "node[!nodeIndex!,U]=-1" & set "node[!nodeIndex!,L]=-1" & set "node[!nodeIndex!,D]=-1" & set "node[!nodeIndex!,R]=-1"
-      set "node[!nodeIndex!,distU]=999" & set "node[!nodeIndex!,distL]=999" & set "node[!nodeIndex!,distD]=999" & set "node[!nodeIndex!,distR]=999"
-      set "node[!nodeIndex!,manU]=999" & set "node[!nodeIndex!,manL]=999" & set "node[!nodeIndex!,manD]=999" & set "node[!nodeIndex!,manR]=999"
-      
-      REM Create coordinate-to-nodeID lookup for connection building
-      set "coord[%testPath_X%,%testPath_Y%]=!nodeIndex!"
-      
-      REM For 3-way junctions: mark blocked direction as unusable (0)
-      if !bitsum! EQU 7 set "node[!nodeIndex!,L]=0"    & REM No left connection
-      if !bitsum! EQU 11 set "node[!nodeIndex!,D]=0"   & REM No down connection  
-      if !bitsum! EQU 13 set "node[!nodeIndex!,R]=0"   & REM No right connection
-      if !bitsum! EQU 14 set "node[!nodeIndex!,U]=0"   & REM No up connection
-    )
-goto :eof
 
 :DisplayRoadMap
     REM ═══════════════════════════════════════════════════════════════════════════════
@@ -825,152 +702,6 @@ goto :eof
     )
 goto :eof
 
-:seek
-    set "currentX=%~1"
-    set "currentY=%~2"
-    set "direction=%~3"
-    set "originalDirection=!direction!"
-    set "moveCount=0"
-    set "startNodeIndex=!currentNodeIndex!"
-
-    :: Set color for visual feedback based on direction
-    if "!direction!"=="U" (
-        set "pathColor=%DIR_UP_COLOR%"
-    ) else if "!direction!"=="L" (
-        set "pathColor=%DIR_LEFT_COLOR%"
-    ) else if "!direction!"=="D" (
-        set "pathColor=%DIR_DOWN_COLOR%"
-    ) else if "!direction!"=="R" (
-        set "pathColor=%DIR_RIGHT_COLOR%"
-    )
-
-:seek_loop
-    if !moveCount! GTR 20 exit /b
-
-    :: Calculate next position
-    set /a "nextX=currentX"
-    set /a "nextY=currentY"
-    if "!direction!"=="U" set /a "nextY-=1"
-    if "!direction!"=="L" set /a "nextX-=1"
-    if "!direction!"=="D" set /a "nextY+=1"
-    if "!direction!"=="R" set /a "nextX+=1"
-
-    :: Get and check value at next position
-    set "nextCellValue=!mazeMap[%nextX%,%nextY%]!"
-    if "!nextCellValue!"=="0" exit /b
-
-    :: Update position
-    set "currentX=!nextX!"
-    set "currentY=!nextY!"
-    
-    :: ═══════════════════════════════════════════════════════════════════════════════
-    :: OPTIMIZATION: Optional Visual Feedback vs Performance Trade-off
-    :: ═══════════════════════════════════════════════════════════════════════════════
-    :: PERFORMANCE CONSIDERATION: Visual updates slow pathfinding by ~50%
-    :: TRADE-OFF: Debug visibility vs execution speed - controlled by SHOW_PATHFINDING_VISUALS flag
-    if !SHOW_PATHFINDING_VISUALS!==1 (
-        set /a "real_x=currentX+MAZEMAP_OFFSET_X, real_y=currentY+MAZEMAP_OFFSET_Y"
-        <nul set /p ".=%ESC%[!real_y!;!real_x!H!pathColor!!value!"
-    )
-
-    :: Check for straight paths and tunnels - continue seeking
-    if "!value!"=="1" goto :continue_seek
-    if "!value!"=="2" goto :continue_seek
-
-    :: OPTIMIZED: Corner handling using lookup table
-    if !value! GEQ 5 if !value! LEQ 8 (
-        set "newDir=!cornerRedirect[%value%,%direction%]!"
-        if defined newDir set "direction=!newDir!"
-    )
-
-    :: Check for intersections using mazeMap values (reliable method)
-    if "!value!"=="3" (
-        call :connectNodes
-        exit /b
-    )
-    if "!value!"=="4" (
-        call :connectNodes
-        exit /b
-    )
-
-    :: Handle teleport points (mazeMap value 9)
-    if "!value!"=="9" (
-        if "!direction!"=="L" (
-            :: Moving left, hit left T, teleport to right side destination
-            set /a "currentX=!MAP_WIDTH!-1"
-        ) else if "!direction!"=="R" (
-            :: Moving right, hit right T, teleport to left side destination  
-            set /a "currentX=0"
-        )
-        :: Continue seeking from teleport destination
-        goto :continue_seek
-    )
-
-:continue_seek
-    set /a "moveCount+=1"
-goto :seek_loop
-
-:connectNodes
-    REM ═══════════════════════════════════════════════════════════════════════════════
-    REM  NODE CONNECTION FINALIZATION
-    REM ═══════════════════════════════════════════════════════════════════════════════
-    REM  PURPOSE: Create bidirectional connection between two discovered nodes
-    REM  
-    REM  PROCESS:
-    REM  1. Get the node ID at current position (target node found)
-    REM  2. Record the target node ID for the original direction sought
-    REM  3. Store actual step count as the distance (for pathfinding)
-    REM  4. Calculate Manhattan distance (for ghost targeting)
-    REM  5. This creates the connection: node[startNode,direction] = targetNode
-    REM
-    REM  DISTANCE CALCULATIONS:
-    REM  - Step distance: actual steps taken during seeking (path following + corners + teleports)
-    REM  - Manhattan distance: |x1-x2| + |y1-y2| (used by ghosts for targeting)
-    REM
-    REM  RESULT: Navigation graph where each node knows:
-    REM  - Which nodes connect in each direction (U/L/D/R)  
-    REM  - Exact step distance to reach those connected nodes
-    REM  - Manhattan distance for ghost targeting calculations
-    REM ═══════════════════════════════════════════════════════════════════════════════
-    
-    REM Get the node ID at current position (target node found)
-    set "foundNode=!coord[%currentX%,%currentY%]!"
-
-    REM Calculate actual step distance (path following + corners + teleportation)
-    set /a distance=moveCount
-    
-    REM Calculate Manhattan distance for ghost targeting
-    call :CalculateManhattan !node[%currentNodeIndex%,X]! !node[%currentNodeIndex%,Y]! !currentX! !currentY!
-    set /a "manhattanDistance=!returnValue!"
-
-    REM Store bidirectional connection data:
-    REM - Which node connects in the original direction sought
-    REM - How many steps it takes to reach that node
-    REM - Manhattan distance for ghost targeting
-    set "node[%currentNodeIndex%,%originalDirection%]=!foundNode!"
-    set "node[%currentNodeIndex%,dist%originalDirection%]=!distance!"
-    set "node[%currentNodeIndex%,man%originalDirection%]=!manhattanDistance!"
-goto :eof
-
-:CalculateManhattan
-    REM ═══════════════════════════════════════════════════════════════════════════════
-    REM  MANHATTAN DISTANCE CALCULATOR
-    REM ═══════════════════════════════════════════════════════════════════════════════
-    REM  PURPOSE: Calculate Manhattan distance between two points
-    REM  USAGE: call :CalculateManhattan x1 y1 x2 y2
-    REM  RETURNS: Manhattan distance in !returnValue!
-    REM  FORMULA: |x1-x2| + |y1-y2|
-    REM ═══════════════════════════════════════════════════════════════════════════════
-    
-    set /a "deltaX=%3-%1"
-    set /a "deltaY=%4-%2"
-    
-    REM Get absolute values (batch doesn't have abs function)
-    if !deltaX! LSS 0 set /a "deltaX=0-deltaX"
-    if !deltaY! LSS 0 set /a "deltaY=0-deltaY"
-    
-    set /a "returnValue=deltaX+deltaY"
-goto :eof
 
 
 :SavePacMap
@@ -997,7 +728,7 @@ goto :eof
     echo [MAZE_DISPLAY_DATA]
     for /L %%y in (0,1,!maxY!) do (
         for /L %%x in (0,1,!maxX!) do (
-            set "mapChar=!map[%%x,%%y]!"     
+            set "mapChar=!map[%%x,%%y]!"
             echo %%x,%%y,!mapChar!
         )
     )
@@ -1027,17 +758,6 @@ goto :eof
         echo.
     )
 
-    :: Node map data (reverse lookup)
-    >> "pacMap02.dat" (
-        echo [NODE_MAP_DATA]
-        for /L %%n in (1,1,!nodeIndex!) do (
-            set "nodeX=!node[%%n,X]!"
-            set "nodeY=!node[%%n,Y]!"
-            echo !nodeX!,!nodeY!,%%n
-        )
-        echo.
-    )
-
     :: Node connections for pathfinding
     >> "pacMap02.dat" (
         echo [NODE_CONNECTIONS]
@@ -1046,17 +766,17 @@ goto :eof
             if defined upNode if not "!upNode!"=="-1" if not "!upNode!"=="0" (
                 echo %%n,U,!upNode!
             )
-            
+
             set "leftNode=!node[%%n,L]!"
             if defined leftNode if not "!leftNode!"=="-1" if not "!leftNode!"=="0" (
                 echo %%n,L,!leftNode!
             )
-            
+
             set "downNode=!node[%%n,D]!"
             if defined downNode if not "!downNode!"=="-1" if not "!downNode!"=="0" (
                 echo %%n,D,!downNode!
             )
-            
+
             set "rightNode=!node[%%n,R]!"
             if defined rightNode if not "!rightNode!"=="-1" if not "!rightNode!"=="0" (
                 echo %%n,R,!rightNode!
@@ -1085,12 +805,24 @@ goto :eof
         echo # Format: type,x,y
         echo # Ghost gate and spawn coordinates detected from map
         echo GHOST_GATE,!ghostGateX!,!ghostGateY!
-        
+
+        REM Ghost spawn coordinates (calculated relative to ghost gate)
+        set /a "blinkyX=!ghostGateX!", "blinkyY=!ghostGateY!-1"
+        set /a "pinkyX=!ghostGateX!", "pinkyY=!ghostGateY!+1"
+        set /a "inkyX=!ghostGateX!-1", "inkyY=!ghostGateY!+1"
+        set /a "clydeX=!ghostGateX!+1", "clydeY=!ghostGateY!+1"
+        echo BLINKY_SPAWN,!blinkyX!,!blinkyY!
+        echo PINKY_SPAWN,!pinkyX!,!pinkyY!
+        echo INKY_SPAWN,!inkyX!,!inkyY!
+        echo CLYDE_SPAWN,!clydeX!,!clydeY!
+
+        echo GATE_NODE,!gateNode!
+
         REM Only use detected spawn coordinates from P and F markers in map
         if defined pacManSpawnX if !pacManSpawnX! GTR 0 (
             echo PACMAN_SPAWN,!pacManSpawnX!,!pacManSpawnY!
         )
-        
+
         if defined fruitSpawnX if !fruitSpawnX! GTR 0 (
             echo FRUIT_SPAWN,!fruitSpawnX!,!fruitSpawnY!
         )
@@ -1146,4 +878,141 @@ goto :eof
     call :SetCursorPosition 0 !MAP_HEIGHT! MAP
     echo.
     echo %GRAY%Press any key to continue...
+goto :eof
+
+:SetCursorPosition
+set "x=%~1"
+set "y=%~2"
+set "element=%~3"
+
+if "%element%"=="MAP" (
+    set "offset_x=%MAP_OFFSET_X%"
+    set "offset_y=%MAP_OFFSET_Y%"
+) else if "%element%"=="mazeMap" (
+    set "offset_x=%MAZEMAP_OFFSET_X%"
+    set "offset_y=%MAZEMAP_OFFSET_Y%"
+) else if "%element%"=="STATUS" (
+    set "offset_x=%STATUS_OFFSET_X%"
+    set "offset_y=%STATUS_OFFSET_Y%"
+) else if "%element%"=="PROGRESS" (
+    set "offset_x=%PROGRESS_OFFSET_X%"
+    set "offset_y=%PROGRESS_OFFSET_Y%"
+) else if "%element%"=="ABSOLUTE" (
+    set "offset_x=0"
+    set "offset_y=0"
+) else (
+    set "offset_x=0"
+    set "offset_y=0"
+)
+
+set /a "real_x=offset_x+x"
+set /a "real_y=offset_y+y"
+<nul set /p ".=%ESC%[%real_y%;%real_x%H"
+goto :eof
+
+:GetSurroundingValues
+    REM  NODE IDENTIFICATION & ROAD VALUE CALCULATION
+    REM  PURPOSE: Analyze each position to determine pathfinding value and create nodes
+    REM  BITSUM ENCODING: U=1, R=2, D=4, L=8 (binary flags)
+
+    set /a "testPath_X=%1, testPath_Y=%2"
+    set /a "testPath_X_left=testPath_X-1, testPath_X_right=testPath_X+1"
+    set /a "testPath_Y_up=testPath_Y-1, testPath_Y_down=testPath_Y+1"
+
+    set /a count=0, bitsum=0
+
+    set "cellValue=!mazeMap[%testPath_X%,%testPath_Y_up%]!"
+    if !cellValue! NEQ 0 set /a "count+=1, bitsum+=1"
+
+    set "cellValue=!mazeMap[%testPath_X_left%,%testPath_Y%]!"
+    if !cellValue! NEQ 0 set /a "count+=1, bitsum+=8"
+
+    set "cellValue=!mazeMap[%testPath_X%,%testPath_Y_down%]!"
+    if !cellValue! NEQ 0 set /a "count+=1, bitsum+=4"
+
+    set "cellValue=!mazeMap[%testPath_X_right%,%testPath_Y%]!"
+    if !cellValue! NEQ 0 set /a "count+=1, bitsum+=2"
+
+    set "pathfindingValue=!bitsumLookup[%bitsum%]!"
+    if "!pathfindingValue!"=="" set "pathfindingValue=1"
+
+    set "mazeMap[%testPath_X%,%testPath_Y%]=!pathfindingValue!"
+
+    if !count! EQU 4 ( set "color=%BLUE%"
+    ) else if !count! EQU 3 ( set "color=%GREEN%"
+    ) else ( set "color=%ORANGE2%" )
+
+    set "roadMapColor[%testPath_X%,%testPath_Y%]=!color!"
+
+    if !count! GEQ 3 (
+      set /A nodeIndex+=1
+      set "node[!nodeIndex!,X]=%testPath_X%" & set "node[!nodeIndex!,Y]=%testPath_Y%"
+      set "node[!nodeIndex!,U]=-1" & set "node[!nodeIndex!,L]=-1" & set "node[!nodeIndex!,D]=-1" & set "node[!nodeIndex!,R]=-1"
+      set "node[!nodeIndex!,distU]=999" & set "node[!nodeIndex!,distL]=999" & set "node[!nodeIndex!,distD]=999" & set "node[!nodeIndex!,distR]=999"
+      set "coord[%testPath_X%,%testPath_Y%]=!nodeIndex!"
+      if !bitsum! EQU 7  set "node[!nodeIndex!,L]=0"
+      if !bitsum! EQU 11 set "node[!nodeIndex!,D]=0"
+      if !bitsum! EQU 13 set "node[!nodeIndex!,R]=0"
+      if !bitsum! EQU 14 set "node[!nodeIndex!,U]=0"
+    )
+goto :eof
+
+:seek
+    set "currentX=%~1"
+    set "currentY=%~2"
+    set "direction=%~3"
+    set "originalDirection=!direction!"
+    set "moveCount=0"
+    set "startNodeIndex=!currentNodeIndex!"
+
+    if "!direction!"=="U" ( set "pathColor=%DIR_UP_COLOR%"
+    ) else if "!direction!"=="L" ( set "pathColor=%DIR_LEFT_COLOR%"
+    ) else if "!direction!"=="D" ( set "pathColor=%DIR_DOWN_COLOR%"
+    ) else if "!direction!"=="R" ( set "pathColor=%DIR_RIGHT_COLOR%" )
+
+:seek_loop
+    if !moveCount! GTR 20 exit /b
+
+    set /a "nextX=currentX, nextY=currentY"
+    if "!direction!"=="U" set /a "nextY-=1"
+    if "!direction!"=="L" set /a "nextX-=1"
+    if "!direction!"=="D" set /a "nextY+=1"
+    if "!direction!"=="R" set /a "nextX+=1"
+
+    set "nextCellValue=!mazeMap[%nextX%,%nextY%]!"
+    if "!nextCellValue!"=="0" exit /b
+
+    set "currentX=!nextX!"
+    set "currentY=!nextY!"
+
+    if !SHOW_PATHFINDING_VISUALS!==1 (
+        set /a "real_x=currentX+MAZEMAP_OFFSET_X, real_y=currentY+MAZEMAP_OFFSET_Y"
+        <nul set /p ".=%ESC%[!real_y!;!real_x!H!pathColor!!nextCellValue!"
+    )
+
+    if "!nextCellValue!"=="1" goto :continue_seek
+    if "!nextCellValue!"=="2" goto :continue_seek
+
+    if !nextCellValue! GEQ 5 if !nextCellValue! LEQ 8 (
+        set "newDir=!cornerRedirect[%nextCellValue%,%direction%]!"
+        if defined newDir set "direction=!newDir!"
+    )
+
+    if "!nextCellValue!"=="3" ( call :connectNodes & exit /b )
+    if "!nextCellValue!"=="4" ( call :connectNodes & exit /b )
+
+    if "!nextCellValue!"=="9" (
+        if "!direction!"=="L" ( set /a "currentX=!MAP_WIDTH!-1"
+        ) else if "!direction!"=="R" ( set /a "currentX=0" )
+        goto :continue_seek
+    )
+
+:continue_seek
+    set /a "moveCount+=1"
+goto :seek_loop
+
+:connectNodes
+    set "foundNode=!coord[%currentX%,%currentY%]!"
+    set "node[%currentNodeIndex%,%originalDirection%]=!foundNode!"
+    set "node[%currentNodeIndex%,dist%originalDirection%]=!moveCount!"
 goto :eof

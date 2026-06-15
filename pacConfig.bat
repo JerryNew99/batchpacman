@@ -17,7 +17,7 @@
 :: 
 :: Flow: 1. NewPacGenO.bat reads ASCII map and auto-detects MAP_WIDTH/MAP_HEIGHT
 ::       2. Generator writes dimensions to .dat file as: # MAP_WIDTH=35, # MAP_HEIGHT=27  
-::       3. NewPacRunI.bat reads these values during data loading
+::       3. NewPacRunN.bat reads these values during data loading
 ::       4. pacConfig.bat is called after dimensions are already loaded
 ::
 :: MAP_WIDTH and MAP_HEIGHT are guaranteed to be defined when this config loads
@@ -28,13 +28,9 @@
 :: Set console to optimal size for game display
 mode con: cols=120 lines=43
 
-:: Setup centered display offsets - center both displays on 120-column screen
-:: Total width needed: MAP_WIDTH + 3 (gap) + MAP_WIDTH = ~73 characters
-:: Center position: (120 - 73) / 2 = ~23
+:: Map display offsets — INFO_OFFSET_X/Y recalculated in NewPacRunO.bat after MAP_WIDTH loads
 set /a MAP_OFFSET_X=2
-set /a MAP_OFFSET_Y=10
-set /a INFO_OFFSET_X=MAP_OFFSET_X+MAP_WIDTH+2
-set /a INFO_OFFSET_Y=MAP_OFFSET_Y
+set /a MAP_OFFSET_Y=3
 
 :: Map generator specific offsets - AI navigation grid positioned to right of visual layout
 set /a MAZEMAP_OFFSET_X=MAP_OFFSET_X+MAP_WIDTH+3
@@ -69,9 +65,10 @@ set "ORANGE1=%ESC%[38;5;202m"
 set "ORANGE2=%ESC%[38;2;255;120;0m"
 
 :: Entity-specific colors (RGB for better accuracy)
+set "PACMAN_COLOR=%ESC%[38;2;255;255;0m"                 :: Bright yellow — SINGLE SOURCE for Pac-Man color (PacMan[color] mirrors this)
 set "BLINKY_COLOR=%ESC%[38;2;255;0;0m"      :: Red (yours is perfect)
 set "PINKY_COLOR=%ESC%[38;2;255;184;255m"   :: Slightly brighter pink
-set "INKY_COLOR=%ESC%[38;2;0;255;255m"      :: Cyan (yours is perfect)  
+set "INKY_COLOR=%ESC%[38;2;0;255;255m"      :: Cyan (yours is perfect)
 set "CLYDE_COLOR=%ESC%[38;2;255;184;82m"    :: More authentic orange
 
 :: Direction-based colors for debugging
@@ -84,62 +81,70 @@ set "RIGHT_COLOR=%BLUE%"
 :: ║           Game Element Definitions         ║
 :: ╚════════════════════════════════════════════╝
 :: Game elements used during actual gameplay  
-set "WALL_COLOR=%ESC%[38;2;0;0;255m"     :: Authentic Pac-Man bright electric blue
+:: WALL_COLOR_* gradient defined in NewPacRunO.bat (overrides this file — set there, not here)
+:: maze color if used : 
+:: Authentic maze blue 
+::set "MAZE_BLUE=%ESC%[38;2;0;0;222m"
 
-:: ╔════════════════════════════════════════════╗
-:: ║         GRADIENT WALL COLOR SYSTEM        ║
-:: ╚════════════════════════════════════════════╝
+:: Frightened ghost blue
+::set "FRIGHTENED_COLOR=%ESC%[38;2;33;33;255m"
 
-:: Sophisticated gradient - more violet at bottom
-:: Monochromatic gradient: Yellow → Green → Blue → Indigo → Violet
-:: Blue centered at zone 5, spanning from 1 beyond green (yellow) to 1 beyond violet
+:: Ghost eye pupil blue
+::set "EYE_BLUE=%ESC%[38;2;33;33;255m"
 
-set "WALL_COLOR_TOP=%ESC%[38;2;255;255;0m"       :: 580nm - Yellow 
-set "WALL_COLOR_MID1=%ESC%[38;2;174;255;0m"      :: ~555nm - Yellow-Green transition  
-set "WALL_COLOR_MID2=%ESC%[38;2;94;255;0m"       :: 530nm - Green
-set "WALL_COLOR_MID3=%ESC%[38;2;47;212;127m"     :: ~500nm - Green-Blue transition
-set "WALL_COLOR_MID4=%ESC%[38;2;0;169;255m"      :: 470nm - Blue (CENTER)
-set "WALL_COLOR_MID5=%ESC%[38;2;0;107;255m"      :: ~460nm - Blue-Indigo transition
-set "WALL_COLOR_MID6=%ESC%[38;2;0;70;255m"       :: 450nm - Indigo
-set "WALL_COLOR_MID7=%ESC%[38;2;65;35;218m"      :: ~425nm - Indigo-Violet transition
-set "WALL_COLOR_BOTTOM=%ESC%[38;2;131;0;181m"    :: 400nm - Violet
+:: Ghost house door / gate
+::set "GHOST_DOOR_COLOR=%ESC%[38;2;255;184;174m"
 
+
+
+
+
+
+
+
+
+:: PELLET / POWER_PELLET are the DATA chars as stored in pacMap02.dat — used in
+:: comparisons against loaded maze data. Do not change without regenerating the dat.
+:: The *_GLYPH versions are the BatchPac 8x8 font sprites actually drawn on screen.
 set "PELLET=·"
-set "PELLET_COLOR=%ESC%[93m"
+set "PELLET_GLYPH="
+set "PELLET_COLOR=%ESC%[38;2;255;184;174m"
 
 :: Authentic Pac-Man Power Pellet Colors
 set "POWER_PELLET=○"
-set "POWER_PELLET_COLOR_NORMAL=%ESC%[38;2;222;161;133m"  
-set "POWER_PELLET_COLOR_FLASH=%ESC%[38;2;255;255;255m"   
+set "POWER_PELLET_GLYPH="
+set "POWER_PELLET_COLOR=%ESC%[38;2;255;184;174m"        :: peach #FFB8AE - static draw / cache restore
+set "POWER_PELLET_COLOR_NORMAL=%ESC%[38;2;255;184;174m" :: peach - flash on-frame
+set "POWER_PELLET_COLOR_FLASH=%ESC%[38;2;255;255;255m"                :: white - flash off-frame
 
 set "BLANK_PATH=+"
-set "BLANK_PATH_COLOR=%ESC%[38;5;238m"
+set "BLANK_PATH_COLOR=%ESC%[38;2;0;0;0m"
 :: IMPORTANT: Never use spaces in maze display - use visible characters with black color for alignment
 set "BLANK_VOID=-"
-set "BLANK_VOID_COLOR=%ESC%[38;5;0m"      :: True black (256-color)
+set "BLANK_VOID_COLOR=%ESC%[38;2;0;0;0m"      :: True black (256-color)
 
 set "TUNNEL=t"
-set "TUNNEL_COLOR=%ESC%[38;5;141m"
-set "dimTunnel=%ESC%[38;5;97m"
+set "TUNNEL_COLOR=%ESC%[38;2;0;0;0m"
+set "dimTunnel=%ESC%[38;2;0;0;0m"
 
 set "TELEPORT=T"
-set "TELEPORT_COLOR=%ESC%[38;5;165m"
-set "dimTeleport=%ESC%[38;5;96m"
+set "TELEPORT_COLOR=%ESC%[38;2;0;0;0m"
+set "dimTeleport=%ESC%[38;2;0;0;0m"
 
 set "GHOST_GATE=─"
-set "GHOST_GATE_COLOR=%WHITE%"
+set "GHOST_GATE_COLOR=%ESC%[38;2;255;184;174m"
 
-set "VULNERABLE_GHOST_COLOR=%ESC%[38;2;33;33;222m"
-set "VULNERABLE_GHOST_EYES=%ESC%[97m"
-set "VULNERABLE_FLASH_COLOR=%ESC%[97m"
+set "VULNERABLE_GHOST_COLOR=%ESC%[38;2;33;33;255m"
+set "VULNERABLE_GHOST_EYES=%ESC%[38;2;255;255;255m"
+set "VULNERABLE_FLASH_COLOR=%ESC%[38;2;255;255;255m"
 
 :: Spawn point markers for map design
 set "PACMAN_SPAWN=P"
 set "FRUIT_SPAWN=F"
 
 :: Optional colors for spawn point visualization during map generation  
-set "PACMAN_SPAWN_COLOR=%ESC%[93m"    :: Same as Pac-Man yellow
-set "FRUIT_SPAWN_COLOR=%ESC%[31m"     :: Red for fruit
+set "PACMAN_SPAWN_COLOR=%PACMAN_COLOR%"    :: Same as Pac-Man yellow
+set "FRUIT_SPAWN_COLOR=%ESC%[38;2;255;0;0m"     :: Red for fruit
 
 :: ╔════════════════════════════════════════════╗
 :: ║           Movement Pattern Definitions     ║
@@ -160,51 +165,47 @@ set "GHOST_VULN_L1=101010101010"        & REM 50% - Level 1
 set "GHOST_VULN_L2=110101101101"        & REM 58% - Levels 2-4
 set "GHOST_VULN_L5=110110110110"        & REM 67% - Levels 5+
 
-:: Ghost Tunnel Speed Patterns (by level)
-set "GHOST_TUNNEL_L1=101001001001"      & REM 42% - Level 1
-set "GHOST_TUNNEL_L2=111110000000"      & REM 50% - Levels 2-4
-set "GHOST_TUNNEL_L5=111111000000"      & REM 50% - Levels 5+
+:: Ghost Tunnel Speed (level-dependent)
+:: 12-bit granularity: 5/12=42% is closest to 40-45%; 6/12=50% is exact
+set "GHOST_TUNNEL_L1=101001001001"      & REM 42% (~40%) - Level 1
+set "GHOST_TUNNEL_L2=101001001001"      & REM 42% (~45%) - Levels 2-4 (12-bit limit)
+set "GHOST_TUNNEL_L5=110011001100"      & REM 50% - Levels 5+
+
 
 :: Cruise Elroy Speed Patterns
 set "ELROY1_SPEED=111110111110"         & REM 83% - Elroy Mode 1
 set "ELROY2_SPEED=110110110110"         & REM 67% - Elroy Mode 2
 
-:: ╔════════════════════════════════════════════╗
-:: ║           Display Line Positions          ║
-:: ╚════════════════════════════════════════════╝
-:: Calculate all display line positions for consistent layout
-:: Entity status displays (each ghost now takes 3 lines: main + movement + decision)
-set /a PACMAN_DISPLAY_LINE=INFO_OFFSET_Y
-set /a BLINKY_DISPLAY_LINE=INFO_OFFSET_Y+1
-set /a PINKY_DISPLAY_LINE=INFO_OFFSET_Y+4  
-set /a INKY_DISPLAY_LINE=INFO_OFFSET_Y+7
-set /a CLYDE_DISPLAY_LINE=INFO_OFFSET_Y+10
-
-:: Status and error displays  
-set /a STATS_DISPLAY_LINE=INFO_OFFSET_Y+14
-set /a ERROR_DISPLAY_LINE=INFO_OFFSET_Y+16
 
 :: ╔════════════════════════════════════════════╗
 :: ║              Game Constants                ║
 :: ╚════════════════════════════════════════════╝
-:: Entity characters (ASCII only for compatibility)
-set "PACMAN_CHAR=P"
+:: Direction reversal lookup
+set "Opposite[U]=D"
+set "Opposite[D]=U"
+set "Opposite[L]=R"
+set "Opposite[R]=L"
+
+:: Entity characters — PACMAN_CHAR is the lives-row icon (BatchPac 8x8 U+E040)
+set "PACMAN_CHAR="
 set "BLINKY_CHAR=B"
 set "PINKY_CHAR=K"
 set "INKY_CHAR=I"
 set "CLYDE_CHAR=C"
 
-:: Tile type constants (from roadmap.dat)
+:: Tile type constants (from roadmap.dat / NewPacGenQ.bat bitsumLookup)
 set "TILE_WALL=0"
-set "TILE_CORRIDOR=1"
-set "TILE_PELLET=2"
-set "TILE_INTERSECTION=3"
-set "TILE_INTERSECTION_ALT=4"
-set "TILE_TURN_UL=5"    :: Upper-left turn
-set "TILE_TURN_UR=6"    :: Upper-right turn  
-set "TILE_TURN_DL=7"    :: Down-left turn
-set "TILE_TURN_DR=8"    :: Down-right turn
-set "TILE_TUNNEL=9"     :: Wrap-around tunnel
+set "TILE_PATH=1"            :: Straight corridor (any direction)
+set "TILE_TUNNEL=2"          :: Tunnel slow zone
+set "TILE_T_JUNCTION=3"      :: T-junction (3-way intersection)
+set "TILE_CROSS=4"           :: 4-way intersection
+set "TILE_CORNER_UR=5"       :: Corner: Up+Right
+set "TILE_CORNER_RD=6"       :: Corner: Right+Down
+set "TILE_CORNER_UL=7"       :: Corner: Up+Left
+set "TILE_CORNER_DL=8"       :: Corner: Down+Left
+set "TILE_TELEPORT=9"        :: Teleport zone
+set "TILE_GATE_NODE=10"      :: Node above ghost gate (exit node)
+:: Tiles 11-14: ghost house forced directions — handled in NewPacRunO.bat movement block
 
 :: Ghost behavior constants
 set "CLYDE_SCATTER_DISTANCE=8"
@@ -220,40 +221,98 @@ set "GAME_SPEED_DEBUG=2000"
 :: ║              Fruit Configuration           ║
 :: ╚════════════════════════════════════════════╝
 :: Fruit data for bonus scoring and timing
-set "fruitChar[0]=F"     & set "fruitColor[0]=%ESC%[92m"   & set /a fruitBonus[0]=0     & set "fruitName[0]=SpawnSpot"
-set "fruitChar[1]=C"     & set "fruitColor[1]=%ESC%[31m"   & set /a fruitBonus[1]=100   & set "fruitName[1]=Cherry"
-set "fruitChar[2]=S"     & set "fruitColor[2]=%ESC%[91m"   & set /a fruitBonus[2]=300   & set "fruitName[2]=Strawberry"
-set "fruitChar[3]=O"     & set "fruitColor[3]=%ESC%[33m"   & set /a fruitBonus[3]=500   & set "fruitName[3]=Orange"
-set "fruitChar[4]=O"     & set "fruitColor[4]=%ESC%[33m"   & set /a fruitBonus[4]=500   & set "fruitName[4]=Orange"
-set "fruitChar[5]=A"     & set "fruitColor[5]=%ESC%[31m"   & set /a fruitBonus[5]=700   & set "fruitName[5]=Apple"
-set "fruitChar[6]=A"     & set "fruitColor[6]=%ESC%[31m"   & set /a fruitBonus[6]=700   & set "fruitName[6]=Apple"
-set "fruitChar[7]=M"     & set "fruitColor[7]=%ESC%[92m"   & set /a fruitBonus[7]=1000  & set "fruitName[7]=Melon"
-set "fruitChar[8]=M"     & set "fruitColor[8]=%ESC%[92m"   & set /a fruitBonus[8]=1000  & set "fruitName[8]=Melon"
-set "fruitChar[9]=G"     & set "fruitColor[9]=%ESC%[34m"   & set /a fruitBonus[9]=2000  & set "fruitName[9]=Galaxian"
-set "fruitChar[10]=G"    & set "fruitColor[10]=%ESC%[34m"  & set /a fruitBonus[10]=2000 & set "fruitName[10]=Galaxian"
-set "fruitChar[11]=B"    & set "fruitColor[11]=%ESC%[93m"  & set /a fruitBonus[11]=3000 & set "fruitName[11]=Bell"
-set "fruitChar[12]=B"    & set "fruitColor[12]=%ESC%[93m"  & set /a fruitBonus[12]=3000 & set "fruitName[12]=Bell"
-set "fruitChar[13]=K"    & set "fruitColor[13]=%ESC%[93m"  & set /a fruitBonus[13]=5000 & set "fruitName[13]=Key"
+:: fruitChar = BatchPac 8x8 font sprites U+E022-E029 (cherry strawberry orange apple melon galaxian bell key)
+set "fruitChar[0]=F"     & set "fruitColor[0]=%ESC%[38;2;0;255;0m"   & set /a fruitBonus[0]=0     & set "fruitName[0]=SpawnSpot"
+set "fruitChar[1]="     & set "fruitColor[1]=%ESC%[38;2;255;0;0m"   & set /a fruitBonus[1]=100   & set "fruitName[1]=Cherry"
+set "fruitChar[2]="     & set "fruitColor[2]=%ESC%[38;2;255;80;130m"   & set /a fruitBonus[2]=300   & set "fruitName[2]=Strawberry"
+set "fruitChar[3]="     & set "fruitColor[3]=%ESC%[38;2;255;151;0m"   & set /a fruitBonus[3]=500   & set "fruitName[3]=Orange"
+set "fruitChar[4]="     & set "fruitColor[4]=%ESC%[38;2;255;151;0m"   & set /a fruitBonus[4]=500   & set "fruitName[4]=Orange"
+set "fruitChar[5]="     & set "fruitColor[5]=%ESC%[38;2;255;0;0m"   & set /a fruitBonus[5]=700   & set "fruitName[5]=Apple"
+set "fruitChar[6]="     & set "fruitColor[6]=%ESC%[38;2;255;0;0m"   & set /a fruitBonus[6]=700   & set "fruitName[6]=Apple"
+set "fruitChar[7]="     & set "fruitColor[7]=%ESC%[38;2;0;255;0m"   & set /a fruitBonus[7]=1000  & set "fruitName[7]=Melon"
+set "fruitChar[8]="     & set "fruitColor[8]=%ESC%[38;2;0;255;0m"   & set /a fruitBonus[8]=1000  & set "fruitName[8]=Melon"
+set "fruitChar[9]="     & set "fruitColor[9]=%ESC%[38;2;33;33;255m"   & set /a fruitBonus[9]=2000  & set "fruitName[9]=Galaxian"
+set "fruitChar[10]="    & set "fruitColor[10]=%ESC%[38;2;33;33;255m"  & set /a fruitBonus[10]=2000 & set "fruitName[10]=Galaxian"
+set "fruitChar[11]="    & set "fruitColor[11]=%ESC%[38;2;255;255;0m"  & set /a fruitBonus[11]=3000 & set "fruitName[11]=Bell"
+set "fruitChar[12]="    & set "fruitColor[12]=%ESC%[38;2;255;255;0m"  & set /a fruitBonus[12]=3000 & set "fruitName[12]=Bell"
+set "fruitChar[13]="    & set "fruitColor[13]=%ESC%[38;2;255;184;82m"  & set /a fruitBonus[13]=5000 & set "fruitName[13]=Key"
 
 :: ╔════════════════════════════════════════════╗
 :: ║              Ghost Configuration           ║
 :: ╚════════════════════════════════════════════╝
 :: Define individual ghost arrays - spawnX/spawnY calculated at runtime
-set "Blinky[char]=B"   & set "Blinky[color]=%ESC%[38;2;255;0;0m"     & set "Blinky[speed]=100" & set "Blinky[pelletDelay]=0"  & set "Blinky[timeDelay]=0"
-set "Pinky[char]=P"    & set "Pinky[color]=%ESC%[38;2;255;184;255m"  & set "Pinky[speed]=100" & set "Pinky[pelletDelay]=0"  & set "Pinky[timeDelay]=4"
-set "Inky[char]=I"     & set "Inky[color]=%ESC%[38;2;0;255;255m"      & set "Inky[speed]=100" & set "Inky[pelletDelay]=30" & set "Inky[timeDelay]=17"
-set "Clyde[char]=C"    & set "Clyde[color]=%ESC%[38;2;255;184;82m"    & set "Clyde[speed]=100" & set "Clyde[pelletDelay]=60" & set "Clyde[timeDelay]=32"
+set "Blinky[char]=B"   & set "Blinky[speed]=100" & set "Blinky[pelletDelay]=0"  & set "Blinky[timeDelay]=0"
+set "Pinky[char]=P"    & set "Pinky[speed]=100" & set "Pinky[pelletDelay]=0"  & set "Pinky[timeDelay]=4"
+set "Inky[char]=I"     & set "Inky[speed]=100"  & set "Inky[pelletDelay]=30"  & set "Inky[timeDelay]=17"
+set "Clyde[char]=C"    & set "Clyde[speed]=100" & set "Clyde[pelletDelay]=60" & set "Clyde[timeDelay]=32"
+
 
 :: ╔════════════════════════════════════════════╗
 :: ║              Pac-Man Configuration         ║
 :: ╚════════════════════════════════════════════╝
 :: Pac-Man player data - authentic arcade settings
 set "PacMan[char]=P"       & REM Pac-Man character representation
-set "PacMan[color]=%ESC%[93m"  & REM Bright yellow (classic Pac-Man color)
+set "PacMan[color]=%PACMAN_COLOR%"  & REM mirror of PACMAN_COLOR (single source, line ~68) — used by NewPacGenQ spawn marker
 set "PacMan[speed]=100"    & REM Same initial speed as ghosts
 set /a "PacMan[lives]=3"   & REM Standard starting lives
+set /a "PacMan[livesMax]=5"       & REM Maximum lives cap (including current)
 set /a "PacMan[extraLife]=10000"  & REM Score for first bonus life
 set /a "PacMan[extraLifeRepeat]=50000"  & REM Extra life every 50,000 after first
+set /a "FRUIT_DISPLAY_MAX=7"      & REM Max fruit icons shown in HUD row
+
+:: Pac-Man sprite animation — BatchPac 8x8 font sprites U+E000-E00F
+:: 4 frames per direction: closed / half / wide / half; advance pacAnim mod 4 each tick
+:: Direction X = idle at spawn: closed-mouth frame for all anim positions
+set "pacSprite[U,1]=" & set "pacSprite[U,2]=" & set "pacSprite[U,3]=" & set "pacSprite[U,4]="
+set "pacSprite[D,1]=" & set "pacSprite[D,2]=" & set "pacSprite[D,3]=" & set "pacSprite[D,4]="
+set "pacSprite[L,1]=" & set "pacSprite[L,2]=" & set "pacSprite[L,3]=" & set "pacSprite[L,4]="
+set "pacSprite[R,1]=" & set "pacSprite[R,2]=" & set "pacSprite[R,3]=" & set "pacSprite[R,4]="
+set "pacSprite[X,1]=" & set "pacSprite[X,2]=" & set "pacSprite[X,3]=" & set "pacSprite[X,4]="
+
+:: ╔════════════════════════════════════════════╗
+:: ║        Font Sprite Glyphs (BatchPac 8x8)   ║
+:: ╚════════════════════════════════════════════╝
+:: Ghost body U+E010-E017: per direction, 2 alternating anim frames (0/1)
+set "ghostBody[R,0]=" & set "ghostBody[R,1]="
+set "ghostBody[L,0]=" & set "ghostBody[L,1]="
+set "ghostBody[U,0]=" & set "ghostBody[U,1]="
+set "ghostBody[D,0]=" & set "ghostBody[D,1]="
+:: Frightened U+E018/E019 (white end-of-fright flash = ANSI color swap, same glyphs)
+set "ghostFright[0]=" & set "ghostFright[1]="
+:: Eyes (EYES mode) U+E01C-E01F by direction
+set "ghostEyes[R]=" & set "ghostEyes[L]=" & set "ghostEyes[U]=" & set "ghostEyes[D]="
+
+:: Score popups — ghost chain U+E030-E033 (200/400/800/1600, indexed by ghostsEatenThisPellet)
+set "popupGhost[0]=" & set "popupGhost[1]=" & set "popupGhost[2]=" & set "popupGhost[3]="
+:: Fruit popups U+E034-E03B by level (matches fruitBonus values)
+set "popupFruit[1]="  & set "popupFruit[2]="
+set "popupFruit[3]="  & set "popupFruit[4]="
+set "popupFruit[5]="  & set "popupFruit[6]="
+set "popupFruit[7]="  & set "popupFruit[8]="
+set "popupFruit[9]="  & set "popupFruit[10]="
+set "popupFruit[11]=" & set "popupFruit[12]="
+set "popupFruit[13]="
+:: Arcade popup colors: cyan for ghost scores, pink for fruit scores
+set "POPUP_GHOST_COLOR=%ESC%[38;2;0;255;255m"
+set "POPUP_FRUIT_COLOR=%ESC%[38;2;255;184;255m"
+:: Ticks a popup stays on screen (drawn POPUP_DURATION-1 ticks, then cell restored)
+set /a "POPUP_DURATION=3"
+
+:: Pac-Man death animation U+E041-E04D (13 frames, played on death before respawn)
+set /a "DEATH_FRAME_COUNT=13"
+set "deathSprite[1]="
+set "deathSprite[2]="
+set "deathSprite[3]="
+set "deathSprite[4]="
+set "deathSprite[5]="
+set "deathSprite[6]="
+set "deathSprite[7]="
+set "deathSprite[8]="
+set "deathSprite[9]="
+set "deathSprite[10]="
+set "deathSprite[11]="
+set "deathSprite[12]="
+set "deathSprite[13]="
 
 :: ╔════════════════════════════════════════════╗
 :: ║              Vulnerability Durations       ║
@@ -280,6 +339,19 @@ set /a "vulnerabilityDuration[14]=30" & REM Level 14: 30 seconds (was 3, random 
 set /a "vulnerabilityDuration[15]=10" & REM Level 15: 10 seconds (was 1)
 set /a "vulnerabilityDuration[16]=10" & REM Level 16: 10 seconds (was 1)
 set /a "vulnerabilityDuration[17]=0"  & REM Level 17+: 0 seconds (no vulnerability)
+
+:: ╔════════════════════════════════════════════╗
+:: ║         Chase/Scatter Phase Sequence       ║
+:: ╚════════════════════════════════════════════╝
+:: Scaled x10 from arcade: Scatter 70 → Chase 200 → Scatter 70 → Chase 200 → Scatter 50 → Chase 200 → Scatter 50 → Chase ∞
+set "phaseType[0]=SCATTER"  & set /a "phaseDuration[0]=70"
+set "phaseType[1]=CHASE"    & set /a "phaseDuration[1]=200"
+set "phaseType[2]=SCATTER"  & set /a "phaseDuration[2]=70"
+set "phaseType[3]=CHASE"    & set /a "phaseDuration[3]=200"
+set "phaseType[4]=SCATTER"  & set /a "phaseDuration[4]=50"
+set "phaseType[5]=CHASE"    & set /a "phaseDuration[5]=200"
+set "phaseType[6]=SCATTER"  & set /a "phaseDuration[6]=50"
+set "phaseType[7]=CHASE"    & set /a "phaseDuration[7]=0"
 
 :: ╔════════════════════════════════════════════╗
 :: ║              Cruise Elroy Thresholds      ║
@@ -322,10 +394,10 @@ set /a "elroy2Threshold[13]=40"  & REM Level 13+: 40 dots remaining
 :: NOTE: Authentic arcade fruit appears for ~10 seconds = ~100 movement opportunities
 :: Batch equivalent: 100 seconds for same strategic window
 :: Pattern: Fruit appears twice per level at specific dot counts
-set /a "fruitAppearDots[1]=17"    & REM Level 1: 1st fruit when 170 dots eaten
-set /a "fruitAppearDots[2]=17"    & REM Level 2+: 1st fruit when 170 dots eaten
-set /a "fruitDisappearDots[1]=7"  & REM Level 1: 2nd fruit when 70 dots remain  
-set /a "fruitDisappearDots[2]=7"  & REM Level 2+: 2nd fruit when 70 dots remain
+set /a "fruitAppearDots[1]=70"    & REM 1st fruit spawns after 70 dots eaten
+set /a "fruitAppearDots[2]=170"   & REM 2nd fruit spawns after 170 dots eaten
+set /a "fruitDisappearDots[1]=70" & REM (unused placeholder)
+set /a "fruitDisappearDots[2]=170"& REM (unused placeholder)
 set /a "fruitDisplayTime=100"      & REM 100 seconds display time (was ~10 arcade seconds)
 
 :: ╔════════════════════════════════════════════╗
