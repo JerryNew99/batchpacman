@@ -5,3 +5,7 @@ desktop.ini
 # Temp files
 *.tmp
 *.log
+
+# Font build input (int10h Mx437 EGA base) — re-download to rebuild the TTF; not shipped here
+Mx437_IBM_EGA_8x8_PUA_E000-E0FF.ttf
+Mx437_IBM_EGA_8x8_PUA_E000-E0FF_manifest.txt
