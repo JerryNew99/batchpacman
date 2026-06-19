@@ -147,7 +147,7 @@ call :InitializeAndDrawMap
 
 call :ShowCompletion
 pause
-exit
+exit /b 0
 
 :: ╔════════════════════════════════════════════╗
 :: ║              Core Functions                ║
@@ -249,13 +249,13 @@ goto :eof
 
     :: Flat wall color for the generator preview only — the game itself draws walls
     :: with a 9-zone gradient (NewPacRunP). Arcade maze blue #2121FF.
-    set "WALL_COLOR=%ESC%[38;2;33;33;255m"
+    set "WALL_COLOR=%ESC%[30m"
     
     :: Map generation parsing elements (not used in actual gameplay)
     set "BLANK_PATH=+"
-    set "BLANK_PATH_COLOR=%ESC%[38;5;238m"
+    set "BLANK_PATH_COLOR=%ESC%[30m"
     set "BLANK_VOID=-"
-    set "BLANK_VOID_COLOR=%ESC%[38;5;238m"
+    set "BLANK_VOID_COLOR=%ESC%[30m"
     
     :: ═══════════════════════════════════════════════════════════════════════════════
     :: OPTIMIZATION: Bitsum-to-PathValue Lookup Table
@@ -459,11 +459,11 @@ goto :eof
                 set "pelletData[%%x,%%y]=1"
                 set /A "tempPelletCount+=1"
             ) else if "!mapChar!"=="%BLANK_VOID%" (
-                set "map[%%x,%%y]=%BLANK_VOID%"
+                set "map[%%x,%%y]= "
                 set "mazeMap[%%x,%%y]=0"
                 set "pelletData[%%x,%%y]=0"
             ) else if "!mapChar!"=="%BLANK_PATH%" (
-                set "map[%%x,%%y]=%BLANK_PATH%"
+                set "map[%%x,%%y]= "
                 set "mazeMap[%%x,%%y]=1"
                 set "pelletData[%%x,%%y]=0"
             ) else if "!mapChar!"=="%POWER_PELLET%" (
@@ -560,28 +560,32 @@ goto :eof
         set "mazeDataRow="
         set "sourceMapRow=!mapRow[%%y]!"
         
+        :: Preprocess: replace - and + with spaces (metadata, not rendered)
+        set "sourceMapRow=!sourceMapRow:-= !"
+        set "sourceMapRow=!sourceMapRow:+= !"
+        
         for /L %%x in (0,1,!maze_display_end_x!) do ( 
             set "currentChar=!sourceMapRow:~%%x,1!"
+            :: Treat source placeholders as invisible regardless of terminal ANSI mapping
+            if "!currentChar!"=="%BLANK_PATH%" set "currentChar= "
+            if "!currentChar!"=="%BLANK_VOID%" set "currentChar= "
             
             :: Build colored display row and clean data row
             if "!currentChar!"=="%PELLET%" (
                 set "mazeDisplayRow=!mazeDisplayRow!%PELLET_COLOR%%PELLET%"
                 set "mazeDataRow=!mazeDataRow!%PELLET%"
-            ) else if "!currentChar!"=="%BLANK_VOID%" (
-                set "mazeDisplayRow=!mazeDisplayRow!%BLANK_VOID_COLOR%%BLANK_VOID%"
-                set "mazeDataRow=!mazeDataRow!%BLANK_VOID%"
-            ) else if "!currentChar!"=="%BLANK_PATH%" (
-                set "mazeDisplayRow=!mazeDisplayRow!%BLANK_PATH_COLOR%%BLANK_PATH%"
-                set "mazeDataRow=!mazeDataRow!%BLANK_PATH%"
+            ) else if "!currentChar!"==" " (
+                set "mazeDisplayRow=!mazeDisplayRow!%BLANK_PATH_COLOR% "
+                set "mazeDataRow=!mazeDataRow! "
+            ) else if "!currentChar!"=="%POWER_PELLET%" (
+                set "mazeDisplayRow=!mazeDisplayRow!%POWER_PELLET_COLOR%%POWER_PELLET%"
+                set "mazeDataRow=!mazeDataRow!%POWER_PELLET%"
             ) else if "!currentChar!"=="%PACMAN_SPAWN%" (
                 set "mazeDisplayRow=!mazeDisplayRow!%BLANK_PATH_COLOR%%BLANK_PATH%"
                 set "mazeDataRow=!mazeDataRow!%BLANK_PATH%"
             ) else if "!currentChar!"=="%FRUIT_SPAWN%" (
                 set "mazeDisplayRow=!mazeDisplayRow!%BLANK_PATH_COLOR%%BLANK_PATH%"
                 set "mazeDataRow=!mazeDataRow!%BLANK_PATH%"
-            ) else if "!currentChar!"=="%POWER_PELLET%" (
-                set "mazeDisplayRow=!mazeDisplayRow!%POWER_PELLET_COLOR%%POWER_PELLET%"
-                set "mazeDataRow=!mazeDataRow!%POWER_PELLET%"
             ) else if "!currentChar!"=="%TUNNEL%" (
                 set "mazeDisplayRow=!mazeDisplayRow!%TUNNEL_COLOR%%TUNNEL%"
                 set "mazeDataRow=!mazeDataRow!%TUNNEL%"

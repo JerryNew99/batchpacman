@@ -1,4 +1,5 @@
-﻿@echo off
+﻿
+@echo off
 chcp 65001 >nul
 setlocal EnableDelayedExpansion
 
@@ -8,6 +9,8 @@ if errorlevel 1 (
     pause
     exit /b 1
 )
+
+set "BG_BLACK=%ESC%[48;2;0;0;0m"
 
 :: Hide cursor for cleaner display
 <nul set /p "=%ESC%[?25l"
@@ -208,6 +211,18 @@ set /a MSG_Y=MAP_OFFSET_Y+ghostGateY+3
 set /a READY_MSG_X=MAP_OFFSET_X+ghostGateX-2
 set /a GAMEOVER_MSG_X=MAP_OFFSET_X+ghostGateX-4
 
+:: Pause message — one line, horizontally centered, 2 rows below the maze bottom (len of "Paused, Press P to continue" = 27)
+set /a PAUSE_MSG_Y=MAP_OFFSET_Y+MAP_HEIGHT+1
+set /a PAUSE_MSG_X=MAP_OFFSET_X+(MAP_WIDTH-27)/2
+if !PAUSE_MSG_X! LSS %MAP_OFFSET_X% set /a PAUSE_MSG_X=MAP_OFFSET_X
+
+:: Top HUD coords (computed once). Labels are static (drawn by :DrawHUDLabels after each cls); only values redraw per frame.
+set /a HUD_LBL_Y=MAP_OFFSET_Y-2
+set /a HUD_VAL_Y=MAP_OFFSET_Y-1
+set /a HUD_1UP_X=MAP_OFFSET_X+3
+set /a HUD_SCORE_X=MAP_OFFSET_X+2
+set /a HUD_HI_X=MAP_OFFSET_X+MAP_WIDTH-7
+
 :: Set ghost scatter coordinates now that dimensions are known
 call :SetGhostScatterCoordinates
 
@@ -217,6 +232,7 @@ call :BuildCellDrawCache
 
 echo.
 echo DEBUG: About to continue to game initialization...
+echo %BRIGHT_YELLOW%Controls: W/A/S/D=Move P=Pause/unPause L=add Life X=Exit
 pause
 
 :: ╔════════════════════════════════════════════╗
@@ -254,6 +270,7 @@ set "ghostEatScores[3]=1600"
 set /a "currentLevel=0"
 set /a "gameStep=0"
 set /a "score=0"
+set /a "highScore=10000"   & REM Placeholder high score until persistence is added
 set "showDiagnostics=1"
 
 :: Pac-Man position and movement
@@ -279,12 +296,14 @@ set "oldClock="
 :: Display line constants
 set "PACMAN_DISPLAY_LINE=4"
 set "PELLET_DISPLAY_LINE=2"
-set "CONTROLS_DISPLAY_LINE=3"
-set "PAUSE_LINE=32"
 
 :: Lives
 set /a "pacLives=PacMan[lives]"
 set /a "pacLivesMax=PacMan[livesMax]"
+:: Precompute the life strip once: zone width + a max-width run of glyphs to slice from
+set /a "_flZone=pacLivesMax-1"
+set "_lifeIcons="
+for /l %%i in (1,1,%_flZone%) do set "_lifeIcons=!_lifeIcons!!PACMAN_CHAR!"
 :: Extra-life award: first bonus at PacMan[extraLife], then every PacMan[extraLifeRepeat]
 set /a "nextExtraLife=PacMan[extraLife]"
 
@@ -495,24 +514,29 @@ set "out="
 if !pelletsRemaining! LEQ 0 call :WinLevel
 
 :: Input handling - change direction only
-:: Key order: P=1 X=2 W=3 A=4 S=5 D=6 I=7 C=8 Q=9(default)
-choice /c PXWASDICQ /t 1 /d Q /n >nul
+:: Key order: P=1 X=2 W=3 A=4 S=5 D=6 I=7 C=8 L=9 Q=10(default)
+choice /c PXWASDICLQ /t 1 /d Q /n >nul
 set "inputLevel=!errorlevel!"
 rem if !inputLevel! EQU 7 call :ToggleDiagnostics
-if !inputLevel! EQU 6 set "Pacman_direction=R"
-if !inputLevel! EQU 5 set "Pacman_direction=D"
-if !inputLevel! EQU 4 set "Pacman_direction=L"
-if !inputLevel! EQU 3 set "Pacman_direction=U"
-if !inputLevel! EQU 2 exit
-if !inputLevel! EQU 1 goto :pauseMode
+if !inputLevel! EQU 9 (
+    if !pacLives! LSS !pacLivesMax! (
+        set /a "pacLives+=1"
+        call :DrawLives
+    )
+) else (
+    if !inputLevel! EQU 6 set "Pacman_direction=R"
+    if !inputLevel! EQU 5 set "Pacman_direction=D"
+    if !inputLevel! EQU 4 set "Pacman_direction=L"
+    if !inputLevel! EQU 3 set "Pacman_direction=U"
+    if !inputLevel! EQU 2 exit
+    if !inputLevel! EQU 1 goto :pauseMode
+)
 goto :gameLoop
 
 :pauseMode
-call :SetCursorPosition 0 !PAUSE_LINE! INFO
-<nul set /p ="%ESC%[K%BRIGHT_YELLOW%PAUSED - Press P again to continue"
+<nul set /p ".=%ESC%[!PAUSE_MSG_Y!;!PAUSE_MSG_X!H%MESSAGE_COLOR%Paused, Press P to continue%RESET%"
 choice /c P /n >nul
-call :SetCursorPosition 0 !PAUSE_LINE! INFO
-<nul set /p ="%ESC%[K"
+<nul set /p ".=%ESC%[!PAUSE_MSG_Y!;!PAUSE_MSG_X!H%ESC%[K"
 goto :gameLoop
 
 :WinLevel
@@ -558,7 +582,7 @@ if !pacLives! LEQ 0 goto :GameOver
 :: Erase active fruit from screen and cancel its state
 if !fruitActive! EQU 1 (
     call :SetCursorPosition !fruitX! !fruitY! MAP
-    <nul set /p ="%BLANK_PATH_COLOR%%BLANK_PATH%"
+    <nul set /p ="%BG_BLACK% "
     set "fruitActive=0"
     set "fruitTimer=0"
 )
@@ -649,6 +673,7 @@ set /a "popupTimer=0"
 cls
 call :RenderMazeDisplay force
 call :DrawFruitHistory
+call :DrawHUDLabels
 
 :: ── READY! hold then clear ───────────────────────────────────────────────────
 timeout /t 3 /nobreak >nul
@@ -826,17 +851,17 @@ for /L %%y in (0,1,!display_end_y!) do (
         if defined char (
             :: Enhanced inline color logic with gradient support
             if "!char!"=="%BLANK_PATH%" (
-                set "MAZE_ROW=!MAZE_ROW!%BLANK_PATH_COLOR%!char!"
+                set "MAZE_ROW=!MAZE_ROW!%BG_BLACK% "
             ) else if "!char!"=="%PELLET%" (
                 set "MAZE_ROW=!MAZE_ROW!%PELLET_COLOR%%PELLET_GLYPH%"
             ) else if "!char!"=="%BLANK_VOID%" (
-                set "MAZE_ROW=!MAZE_ROW!%BLANK_VOID_COLOR%!char!"
+                set "MAZE_ROW=!MAZE_ROW!%BG_BLACK% "
             ) else if "!char!"=="%POWER_PELLET%" (
                 set "MAZE_ROW=!MAZE_ROW!%POWER_PELLET_COLOR%%POWER_PELLET_GLYPH%"
             ) else if "!char!"=="%TUNNEL%" (
-                set "MAZE_ROW=!MAZE_ROW!%dimTunnel%%BLANK_PATH%"
+                set "MAZE_ROW=!MAZE_ROW!%BG_BLACK% "
             ) else if "!char!"=="%TELEPORT%" (
-                set "MAZE_ROW=!MAZE_ROW!%dimTeleport%%BLANK_PATH%"
+                set "MAZE_ROW=!MAZE_ROW!%BG_BLACK% "
             ) else if "!char!"=="%GHOST_GATE%" (
                 set "MAZE_ROW=!MAZE_ROW!%GHOST_GATE_COLOR%!char!"
             ) else (
@@ -894,17 +919,17 @@ if not defined char goto :eof
 
 :: Check most frequent characters first (descending frequency)
 if "%char%"=="%BLANK_PATH%" (
-    <nul set /p ="%BLANK_PATH_COLOR%%BLANK_PATH%"
+    <nul set /p ="%BG_BLACK% "
 ) else if "%char%"=="%PELLET%" (
     <nul set /p ="%PELLET_COLOR%%PELLET%"
-) else if "%char%"=="%BLANK_VOID%" (
-    <nul set /p ="%BLANK_VOID_COLOR%%BLANK_VOID%"
-) else if "%char%"=="%POWER_PELLET%" (
+ ) else if "%char%"=="%BLANK_VOID%" (
+    <nul set /p ="%BG_BLACK% "
+ ) else if "%char%"=="%POWER_PELLET%" (
     <nul set /p ="%POWER_PELLET_COLOR%%POWER_PELLET%"
 ) else if "%char%"=="%TUNNEL%" (
-    <nul set /p ="%dimTunnel%%BLANK_PATH%"
+    <nul set /p ="%BG_BLACK% "
 ) else if "%char%"=="%TELEPORT%" (
-    <nul set /p ="%dimTeleport%%BLANK_PATH%"
+    <nul set /p ="%BG_BLACK% "
 ) else if "%char%"=="%GHOST_GATE%" (
     <nul set /p ="%GHOST_GATE_COLOR%%GHOST_GATE%"
 ) else (
@@ -1024,56 +1049,35 @@ call :DrawFruitIcons
 goto :eof
 
 :DrawLives
-:: Pac-Man life icons, left-anchored. Shows pacLives-1 icons (excludes current life).
-:: Clears the full lives zone first to erase icons when lives decrease.
-set /a "_fhy=MAP_OFFSET_Y+MAP_HEIGHT"
-set /a "_flx=MAP_OFFSET_X+1"
-:: Clear the lives zone (pacLivesMax-1 wide)
-set /a "_flClear=pacLivesMax-1"
-:_flClearLoop
-if !_flClear! LEQ 0 goto :_flDrawStart
-<nul set /p ".=%ESC%[!_fhy!;!_flx!H "
-set /a "_flx+=1" & set /a "_flClear-=1"
-goto :_flClearLoop
-:_flDrawStart
-set /a "_flx=MAP_OFFSET_X+1"
+:: Clear the life zone, then draw spare-life glyphs (pacLives-1) sliced from the precomputed strip.
+set /a "_fhy=MAP_OFFSET_Y+MAP_HEIGHT" & set /a "_flx=MAP_OFFSET_X+2"
 set /a "_fli=pacLives-1"
-:_flDrawLoop
-if !_fli! LEQ 0 goto :eof
-<nul set /p ".=%ESC%[!_fhy!;!_flx!H!PACMAN_COLOR!!PACMAN_CHAR!%ESC%[0m"
-set /a "_flx+=1" & set /a "_fli-=1"
-goto :_flDrawLoop
+<nul set /p ".=%ESC%[!_fhy!;!_flx!H%ESC%[!_flZone!X!PACMAN_COLOR!!_lifeIcons:~0,%_fli%!%ESC%[0m"
+goto :eof
 
 :DrawFruitIcons
-:: Fruit history, right-anchored. Level 1 at right edge, newer levels grow leftward.
-:: Caps display at FRUIT_DISPLAY_MAX (7) most recent levels.
-set /a "_fhy=MAP_OFFSET_Y+MAP_HEIGHT"
-set /a "_fhx=MAP_OFFSET_X+MAP_WIDTH-2"
-set /a "_fhEnd=currentLevel-FRUIT_DISPLAY_MAX"
-if !_fhEnd! LSS 1 set "_fhEnd=1"
-set /a "_fhi=1"
-:_fhFruitLoop
-if !_fhi! GTR !currentLevel! goto :eof
-for /f "delims=" %%i in ("!_fhi!") do (
-    if %%i GEQ !_fhEnd! (
-        <nul set /p ".=%ESC%[!_fhy!;!_fhx!H!fruitColor[%%i]!!fruitChar[%%i]!%ESC%[0m"
-        set /a "_fhx-=1"
-    )
+:: Fruit history, right-anchored. Oldest shown level at the right edge, newer levels grow leftward.
+:: Caps display at the most recent FRUIT_DISPLAY_MAX (7) levels.
+set /a "_fhy=MAP_OFFSET_Y+MAP_HEIGHT" & set /a "_fhx=MAP_OFFSET_X+MAP_WIDTH-3"
+set /a "_fhStart=currentLevel-FRUIT_DISPLAY_MAX+1"
+if !_fhStart! LSS 1 set "_fhStart=1"
+for /l %%i in (!_fhStart!,1,!currentLevel!) do (
+    <nul set /p ".=%ESC%[!_fhy!;!_fhx!H!fruitColor[%%i]!!fruitChar[%%i]!%ESC%[0m"
+    set /a "_fhx-=1"
 )
-set /a "_fhi+=1"
-goto :_fhFruitLoop
+goto :eof
 
 :DisplayGameState
-:: Score centered above the maze — center col derived from loaded MAP_WIDTH
-set /a "_scoreY=MAP_OFFSET_Y-1"
-set /a "_mapCenter=MAP_OFFSET_X+MAP_WIDTH/2"
-set /a "_scoreX=_mapCenter-3"
-set "out=!out!%ESC%[!_scoreY!;1H%ESC%[K%ESC%[!_scoreY!;!_scoreX!H%BRIGHT_YELLOW%Score: !score!%RESET%"
+:: Score value on the HUD value row. Label + high score are static (see :DrawHUDLabels).
+:: No clear needed — the score only grows, so new digits overwrite old ones in place.
+set "out=!out!%ESC%[%HUD_VAL_Y%;%HUD_SCORE_X%H%MESSAGE_COLOR%!score!%RESET%"
+goto :eof
 
-:: Controls display — position inlined (INFO offset + line) so it can be buffered
-set /a "_ctlY=INFO_OFFSET_Y+CONTROLS_DISPLAY_LINE"
-set "out=!out!%ESC%[!_ctlY!;%INFO_OFFSET_X%H%ESC%[K%GRAY%Controls: %WHITE%W/A/S/D=Move %WHITE%P=Pause %WHITE%X=Exit %WHITE%C=Continue"
-
+:DrawHUDLabels
+:: Static top-HUD content — drawn once per full redraw (cls wipes rows above the maze).
+:: Includes the high score value, which is currently a fixed placeholder; once it goes live,
+:: move its redraw into the scoring code path so it updates only when it actually changes.
+<nul set /p ".=%ESC%[%HUD_LBL_Y%;%HUD_1UP_X%H%MESSAGE_COLOR%1UP:%ESC%[%HUD_LBL_Y%;%HUD_HI_X%HHSCORE%ESC%[%HUD_VAL_Y%;%HUD_HI_X%H!highScore!%RESET%"
 goto :eof
 
 
@@ -1137,7 +1141,7 @@ if "!pelletValue!"=="1" (
     set "pelletMap[%PacmanX%,%PacmanY%]=0"
     set "mazeDisplayData[%PacmanX%,%PacmanY%]=%BLANK_PATH%"
     set /a "_cr=MAP_OFFSET_Y+PacmanY", "_cc=MAP_OFFSET_X+PacmanX"
-    set "cellDraw[%PacmanX%,%PacmanY%]=%ESC%[!_cr!;!_cc!H%BLANK_PATH_COLOR%%BLANK_PATH%"
+    set "cellDraw[%PacmanX%,%PacmanY%]=%ESC%[!_cr!;!_cc!H%BG_BLACK% "
 ) else if "!pelletValue!"=="2" (
     :: Power pellet - 50 points + remove from tracking
     set /a "score+=50"
@@ -1146,7 +1150,7 @@ if "!pelletValue!"=="1" (
     set "pelletMap[%PacmanX%,%PacmanY%]=0"
     set "mazeDisplayData[%PacmanX%,%PacmanY%]=%BLANK_PATH%"
     set /a "_cr=MAP_OFFSET_Y+PacmanY", "_cc=MAP_OFFSET_X+PacmanX"
-    set "cellDraw[%PacmanX%,%PacmanY%]=%ESC%[!_cr!;!_cc!H%BLANK_PATH_COLOR%%BLANK_PATH%"
+    set "cellDraw[%PacmanX%,%PacmanY%]=%ESC%[!_cr!;!_cc!H%BG_BLACK% "
     call :RemovePowerPelletFromTracking %PacmanX% %PacmanY%
     set /a "powerPelletCount-=1"
     set /a "frightenedTimer=currentVulnerabilityDuration"
@@ -1683,19 +1687,19 @@ for /L %%y in (0,1,!cd_endY!) do (
         set "cd_pos=%ESC%[!cd_row!;!cd_col!H"
         set "cd_char=!mazeDisplayData[%%x,%%y]!"
         if not defined cd_char (
-            set "cellDraw[%%x,%%y]=!cd_pos! "
+            set "cellDraw[%%x,%%y]=!cd_pos!%BG_BLACK% "
         ) else if "!cd_char!"=="%BLANK_PATH%" (
-            set "cellDraw[%%x,%%y]=!cd_pos!%BLANK_PATH_COLOR%%BLANK_PATH%"
+            set "cellDraw[%%x,%%y]=!cd_pos!%BG_BLACK% "
         ) else if "!cd_char!"=="%PELLET%" (
             set "cellDraw[%%x,%%y]=!cd_pos!%PELLET_COLOR%%PELLET_GLYPH%"
         ) else if "!cd_char!"=="%BLANK_VOID%" (
-            set "cellDraw[%%x,%%y]=!cd_pos!%BLANK_VOID_COLOR%%BLANK_VOID%"
+            set "cellDraw[%%x,%%y]=!cd_pos!%BG_BLACK% "
         ) else if "!cd_char!"=="%POWER_PELLET%" (
             set "cellDraw[%%x,%%y]=!cd_pos!%POWER_PELLET_COLOR%%POWER_PELLET_GLYPH%"
         ) else if "!cd_char!"=="%TUNNEL%" (
-            set "cellDraw[%%x,%%y]=!cd_pos!%dimTunnel%%BLANK_PATH%"
+            set "cellDraw[%%x,%%y]=!cd_pos!%BG_BLACK% "
         ) else if "!cd_char!"=="%TELEPORT%" (
-            set "cellDraw[%%x,%%y]=!cd_pos!%dimTeleport%%BLANK_PATH%"
+            set "cellDraw[%%x,%%y]=!cd_pos!%BG_BLACK% "
         ) else if "!cd_char!"=="%GHOST_GATE%" (
             set "cellDraw[%%x,%%y]=!cd_pos!%GHOST_GATE_COLOR%%GHOST_GATE%"
         ) else (

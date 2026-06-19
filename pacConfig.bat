@@ -63,6 +63,7 @@ set "BRIGHT_YELLOW=%ESC%[93m"
 set "RESET=%ESC%[0m"
 set "ORANGE1=%ESC%[38;5;202m"
 set "ORANGE2=%ESC%[38;2;255;120;0m"
+set "MESSAGE_COLOR=%ESC%[38;2;128;128;0m"               :: On-maze messages (e.g. PAUSED) — 50%% yellow, less distracting
 
 :: Entity-specific colors (RGB for better accuracy)
 set "PACMAN_COLOR=%ESC%[38;2;255;255;0m"                 :: Bright yellow — SINGLE SOURCE for Pac-Man color (PacMan[color] mirrors this)
@@ -291,7 +292,7 @@ set "popupFruit[5]="  & set "popupFruit[6]="
 set "popupFruit[7]="  & set "popupFruit[8]="
 set "popupFruit[9]="  & set "popupFruit[10]="
 set "popupFruit[11]=" & set "popupFruit[12]="
-set "popupFruit[13]="
+set "popupFruit[13]="  
 :: Arcade popup colors: cyan for ghost scores, pink for fruit scores
 set "POPUP_GHOST_COLOR=%ESC%[38;2;0;255;255m"
 set "POPUP_FRUIT_COLOR=%ESC%[38;2;255;184;255m"
