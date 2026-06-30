@@ -1,34 +1,37 @@
 @echo off
 :: ╔════════════════════════════════════════════╗
-:: ║                pacConfig.bat               ║
-:: ║          Configuration & Constants         ║
-:: ║              Updated: 2025-07-17 v2.2      ║
+:: ║               PacConfig.bat                ║
+:: ║         Configuration & Constants          ║
+:: ║          Updated: 2025-07-17 v2.2          ║
 :: ╚════════════════════════════════════════════╝
-:: Configuration module for Pac-Man AI prototype
+:: Configuration module for Pacman AI prototype
 :: Sets up all constants, colors, display positions, and console settings
 :: Called by main game file and map generator to initialize environment
-:: 
+::
 :: IMPORTANT: No setlocal commands in this file to allow variable transfer!
 
 :: ╔════════════════════════════════════════════╗
-:: ║              Map Configuration             ║
+:: ║             Map Configuration              ║
 :: ╚════════════════════════════════════════════╝
 :: Map dimensions are auto-detected by the map generator and loaded from .dat files
-:: 
+::
 :: Flow: 1. NewPacGenO.bat reads ASCII map and auto-detects MAP_WIDTH/MAP_HEIGHT
-::       2. Generator writes dimensions to .dat file as: # MAP_WIDTH=35, # MAP_HEIGHT=27  
+::       2. Generator writes dimensions to .dat file as: # MAP_WIDTH=35, # MAP_HEIGHT=27
 ::       3. NewPacRunN.bat reads these values during data loading
-::       4. pacConfig.bat is called after dimensions are already loaded
+::       4. PacConfig.bat is called after dimensions are already loaded
 ::
 :: MAP_WIDTH and MAP_HEIGHT are guaranteed to be defined when this config loads
 
 :: ╔════════════════════════════════════════════╗
-:: ║              Console Setup                 ║
+:: ║               Console Setup                ║
 :: ╚════════════════════════════════════════════╝
 :: Set console to optimal size for game display
 mode con: cols=120 lines=43
 
 :: Map display offsets — INFO_OFFSET_X/Y recalculated in NewPacRunO.bat after MAP_WIDTH loads
+:: MAP_OFFSET_Y must be >=3: the HUD uses two rows above the maze (labels at Y-2, values
+:: at Y-1), so Y=2 would put labels on row 0 (terminal clamps to row 1) and collide them
+:: with the value row. Y=3 keeps both HUD rows distinct.
 set /a MAP_OFFSET_X=2
 set /a MAP_OFFSET_Y=3
 
@@ -66,7 +69,7 @@ set "ORANGE2=%ESC%[38;2;255;120;0m"
 set "MESSAGE_COLOR=%ESC%[38;2;128;128;0m"               :: On-maze messages (e.g. PAUSED) — 50%% yellow, less distracting
 
 :: Entity-specific colors (RGB for better accuracy)
-set "PACMAN_COLOR=%ESC%[38;2;255;255;0m"                 :: Bright yellow — SINGLE SOURCE for Pac-Man color (PacMan[color] mirrors this)
+set "PACMAN_COLOR=%ESC%[38;2;255;255;0m"                 :: Bright yellow — SINGLE SOURCE for Pacman color (PacMan[color] mirrors this)
 set "BLINKY_COLOR=%ESC%[38;2;255;0;0m"      :: Red (yours is perfect)
 set "PINKY_COLOR=%ESC%[38;2;255;184;255m"   :: Slightly brighter pink
 set "INKY_COLOR=%ESC%[38;2;0;255;255m"      :: Cyan (yours is perfect)
@@ -79,12 +82,12 @@ set "LEFT_COLOR=%BRIGHT_GREEN%"
 set "RIGHT_COLOR=%BLUE%"
 
 :: ╔════════════════════════════════════════════╗
-:: ║           Game Element Definitions         ║
+:: ║          Game Element Definitions          ║
 :: ╚════════════════════════════════════════════╝
-:: Game elements used during actual gameplay  
+:: Game elements used during actual gameplay
 :: WALL_COLOR_* gradient defined in NewPacRunO.bat (overrides this file — set there, not here)
-:: maze color if used : 
-:: Authentic maze blue 
+:: maze color if used :
+:: Authentic maze blue
 ::set "MAZE_BLUE=%ESC%[38;2;0;0;222m"
 
 :: Frightened ghost blue
@@ -109,14 +112,13 @@ set "RIGHT_COLOR=%BLUE%"
 :: The *_GLYPH versions are the BatchPac 8x8 font sprites actually drawn on screen.
 set "PELLET=·"
 set "PELLET_GLYPH="
-set "PELLET_COLOR=%ESC%[38;2;255;184;174m"
+:: peach-white #FFB8AE — single source for the dots, power pellets, ghost gate, and UI message text (e.g. HIGH SCORES header)
+set "PEACH_WHITE=%ESC%[38;2;255;184;174m"
 
-:: Authentic Pac-Man Power Pellet Colors
+:: Authentic Pacman Power Pellet Colors
 set "POWER_PELLET=○"
 set "POWER_PELLET_GLYPH="
-set "POWER_PELLET_COLOR=%ESC%[38;2;255;184;174m"        :: peach #FFB8AE - static draw / cache restore
-set "POWER_PELLET_COLOR_NORMAL=%ESC%[38;2;255;184;174m" :: peach - flash on-frame
-set "POWER_PELLET_COLOR_FLASH=%ESC%[38;2;255;255;255m"                :: white - flash off-frame
+set "POWER_PELLET_COLOR_FLASH=%ESC%[38;2;255;255;255m"                :: white - flash off-frame (peach on-frame uses PEACH_WHITE)
 
 set "BLANK_PATH=+"
 set "BLANK_PATH_COLOR=%ESC%[38;2;0;0;0m"
@@ -126,14 +128,11 @@ set "BLANK_VOID_COLOR=%ESC%[38;2;0;0;0m"      :: True black (256-color)
 
 set "TUNNEL=t"
 set "TUNNEL_COLOR=%ESC%[38;2;0;0;0m"
-set "dimTunnel=%ESC%[38;2;0;0;0m"
 
 set "TELEPORT=T"
 set "TELEPORT_COLOR=%ESC%[38;2;0;0;0m"
-set "dimTeleport=%ESC%[38;2;0;0;0m"
 
 set "GHOST_GATE=─"
-set "GHOST_GATE_COLOR=%ESC%[38;2;255;184;174m"
 
 set "VULNERABLE_GHOST_COLOR=%ESC%[38;2;33;33;255m"
 set "VULNERABLE_GHOST_EYES=%ESC%[38;2;255;255;255m"
@@ -143,17 +142,17 @@ set "VULNERABLE_FLASH_COLOR=%ESC%[38;2;255;255;255m"
 set "PACMAN_SPAWN=P"
 set "FRUIT_SPAWN=F"
 
-:: Optional colors for spawn point visualization during map generation  
-set "PACMAN_SPAWN_COLOR=%PACMAN_COLOR%"    :: Same as Pac-Man yellow
+:: Optional colors for spawn point visualization during map generation
+set "PACMAN_SPAWN_COLOR=%PACMAN_COLOR%"    :: Same as Pacman yellow
 set "FRUIT_SPAWN_COLOR=%ESC%[38;2;255;0;0m"     :: Red for fruit
 
 :: ╔════════════════════════════════════════════╗
-:: ║           Movement Pattern Definitions     ║
+:: ║        Movement Pattern Definitions        ║
 :: ╚════════════════════════════════════════════╝
 :: 12-digit binary movement patterns (1=move, 0=skip)
 :: Distributed zeros for smooth movement, always starting with 1
 
-:: Pac-Man Movement Patterns
+:: Pacman Movement Patterns
 set "PACMAN_NORMAL=111111111111"
 
 :: Ghost Normal Speed Patterns (by level)
@@ -179,7 +178,7 @@ set "ELROY2_SPEED=110110110110"         & REM 67% - Elroy Mode 2
 
 
 :: ╔════════════════════════════════════════════╗
-:: ║              Game Constants                ║
+:: ║               Game Constants               ║
 :: ╚════════════════════════════════════════════╝
 :: Direction reversal lookup
 set "Opposite[U]=D"
@@ -194,7 +193,7 @@ set "PINKY_CHAR=K"
 set "INKY_CHAR=I"
 set "CLYDE_CHAR=C"
 
-:: Tile type constants (from roadmap.dat / NewPacGenQ.bat bitsumLookup)
+:: Tile type constants (from roadmap.dat / PacMazeGen.bat bitsumLookup)
 set "TILE_WALL=0"
 set "TILE_PATH=1"            :: Straight corridor (any direction)
 set "TILE_TUNNEL=2"          :: Tunnel slow zone
@@ -219,7 +218,7 @@ set "GAME_SPEED_FAST=500"
 set "GAME_SPEED_DEBUG=2000"
 
 :: ╔════════════════════════════════════════════╗
-:: ║              Fruit Configuration           ║
+:: ║            Fruit Configuration             ║
 :: ╚════════════════════════════════════════════╝
 :: Fruit data for bonus scoring and timing
 :: fruitChar = BatchPac 8x8 font sprites U+E022-E029 (cherry strawberry orange apple melon galaxian bell key)
@@ -239,7 +238,7 @@ set "fruitChar[12]="    & set "fruitColor[12]=%ESC%[38;2;255;255;0m"  & set /
 set "fruitChar[13]="    & set "fruitColor[13]=%ESC%[38;2;255;184;82m"  & set /a fruitBonus[13]=5000 & set "fruitName[13]=Key"
 
 :: ╔════════════════════════════════════════════╗
-:: ║              Ghost Configuration           ║
+:: ║            Ghost Configuration             ║
 :: ╚════════════════════════════════════════════╝
 :: Define individual ghost arrays - spawnX/spawnY calculated at runtime
 set "Blinky[char]=B"   & set "Blinky[speed]=100" & set "Blinky[pelletDelay]=0"  & set "Blinky[timeDelay]=0"
@@ -249,19 +248,20 @@ set "Clyde[char]=C"    & set "Clyde[speed]=100" & set "Clyde[pelletDelay]=60" & 
 
 
 :: ╔════════════════════════════════════════════╗
-:: ║              Pac-Man Configuration         ║
+:: ║           Pacman Configuration            ║
 :: ╚════════════════════════════════════════════╝
-:: Pac-Man player data - authentic arcade settings
-set "PacMan[char]=P"       & REM Pac-Man character representation
-set "PacMan[color]=%PACMAN_COLOR%"  & REM mirror of PACMAN_COLOR (single source, line ~68) — used by NewPacGenQ spawn marker
+:: Pacman player data - authentic arcade settings
+set "PacMan[char]=P"       & REM Pacman character representation
+set "PacMan[color]=%PACMAN_COLOR%"  & REM mirror of PACMAN_COLOR (single source, line ~68) — used by PacMazeGen spawn marker
 set "PacMan[speed]=100"    & REM Same initial speed as ghosts
 set /a "PacMan[lives]=3"   & REM Standard starting lives
 set /a "PacMan[livesMax]=5"       & REM Maximum lives cap (including current)
 set /a "PacMan[extraLife]=10000"  & REM Score for first bonus life
 set /a "PacMan[extraLifeRepeat]=50000"  & REM Extra life every 50,000 after first
 set /a "FRUIT_DISPLAY_MAX=7"      & REM Max fruit icons shown in HUD row
+set /a "FRUIT_MAX_LEVEL=13"       & REM Last defined fruit/level entry (Key); higher levels reuse it
 
-:: Pac-Man sprite animation — BatchPac 8x8 font sprites U+E000-E00F
+:: Pacman sprite animation — BatchPac 8x8 font sprites U+E000-E00F
 :: 4 frames per direction: closed / half / wide / half; advance pacAnim mod 4 each tick
 :: Direction X = idle at spawn: closed-mouth frame for all anim positions
 set "pacSprite[U,1]=" & set "pacSprite[U,2]=" & set "pacSprite[U,3]=" & set "pacSprite[U,4]="
@@ -271,7 +271,7 @@ set "pacSprite[R,1]=" & set "pacSprite[R,2]=" & set "pacSprite[R,3]=" &
 set "pacSprite[X,1]=" & set "pacSprite[X,2]=" & set "pacSprite[X,3]=" & set "pacSprite[X,4]="
 
 :: ╔════════════════════════════════════════════╗
-:: ║        Font Sprite Glyphs (BatchPac 8x8)   ║
+:: ║     Font Sprite Glyphs (BatchPac 8x8)      ║
 :: ╚════════════════════════════════════════════╝
 :: Ghost body U+E010-E017: per direction, 2 alternating anim frames (0/1)
 set "ghostBody[R,0]=" & set "ghostBody[R,1]="
@@ -299,7 +299,7 @@ set "POPUP_FRUIT_COLOR=%ESC%[38;2;255;184;255m"
 :: Ticks a popup stays on screen (drawn POPUP_DURATION-1 ticks, then cell restored)
 set /a "POPUP_DURATION=3"
 
-:: Pac-Man death animation U+E041-E04D (13 frames, played on death before respawn)
+:: Pacman death animation U+E041-E04D (13 frames, played on death before respawn)
 set /a "DEATH_FRAME_COUNT=13"
 set "deathSprite[1]="
 set "deathSprite[2]="
@@ -316,12 +316,12 @@ set "deathSprite[12]="
 set "deathSprite[13]="
 
 :: ╔════════════════════════════════════════════╗
-:: ║              Vulnerability Durations       ║
+:: ║          Vulnerability Durations           ║
 :: ╚════════════════════════════════════════════╝
 :: Ghost vulnerability duration - SCALED FOR BATCH TIMING
 :: NOTE: Authentic arcade timers SCALED by movement ratio for fairness:
 ::   - Arcade: 6 seconds × 10 moves/sec = ~60 movement opportunities
-::   - Batch: 60 seconds × 1 move/sec = ~60 movement opportunities  
+::   - Batch: 60 seconds × 1 move/sec = ~60 movement opportunities
 ::   - Result: Same strategic value, different real-world time
 set /a "vulnerabilityDuration[1]=60"  & REM Level 1: 60 seconds (was 6)
 set /a "vulnerabilityDuration[2]=50"  & REM Level 2: 50 seconds (was 5)  
@@ -342,7 +342,7 @@ set /a "vulnerabilityDuration[16]=10" & REM Level 16: 10 seconds (was 1)
 set /a "vulnerabilityDuration[17]=0"  & REM Level 17+: 0 seconds (no vulnerability)
 
 :: ╔════════════════════════════════════════════╗
-:: ║         Chase/Scatter Phase Sequence       ║
+:: ║        Chase/Scatter Phase Sequence        ║
 :: ╚════════════════════════════════════════════╝
 :: Scaled x10 from arcade: Scatter 70 → Chase 200 → Scatter 70 → Chase 200 → Scatter 50 → Chase 200 → Scatter 50 → Chase ∞
 set "phaseType[0]=SCATTER"  & set /a "phaseDuration[0]=70"
@@ -355,7 +355,7 @@ set "phaseType[6]=SCATTER"  & set /a "phaseDuration[6]=50"
 set "phaseType[7]=CHASE"    & set /a "phaseDuration[7]=0"
 
 :: ╔════════════════════════════════════════════╗
-:: ║              Cruise Elroy Thresholds      ║
+:: ║          Cruise Elroy Thresholds          ║
 :: ╚════════════════════════════════════════════╝
 :: Cruise Elroy activation thresholds - authentic arcade pattern
 :: Elroy 1 activates when pellet count drops to these levels:
@@ -389,7 +389,7 @@ set /a "elroy2Threshold[12]=40"  & REM Level 12: 40 dots remaining
 set /a "elroy2Threshold[13]=40"  & REM Level 13+: 40 dots remaining
 
 :: ╔════════════════════════════════════════════╗
-:: ║              Fruit Timing Data             ║
+:: ║             Fruit Timing Data              ║
 :: ╚════════════════════════════════════════════╝
 :: Fruit timing data - SCALED FOR BATCH TIMING
 :: NOTE: Authentic arcade fruit appears for ~10 seconds = ~100 movement opportunities
@@ -402,15 +402,15 @@ set /a "fruitDisappearDots[2]=170"& REM (unused placeholder)
 set /a "fruitDisplayTime=100"      & REM 100 seconds display time (was ~10 arcade seconds)
 
 :: ╔════════════════════════════════════════════╗
-:: ║              Version Information           ║
+:: ║            Version Information             ║
 :: ╚════════════════════════════════════════════╝
 set "GAME_VERSION=4.1"
 set "GAME_TITLE=PAC-MAN AI CONCEPT"
 set "GAME_SUBTITLE=All Four Ghosts Pathfinding Demo"
-set "CONFIG_MODULE=pacConfig.bat v2.2"
+set "CONFIG_MODULE=PacConfig.bat v2.2"
 
 :: ╔════════════════════════════════════════════╗
-:: ║              Validation                    ║
+:: ║                 Validation                 ║
 :: ╚════════════════════════════════════════════╝
 :: Verify all critical variables are set
 :: Note: MAP_WIDTH and MAP_HEIGHT may be overridden by map generator
@@ -425,7 +425,7 @@ if defined CONFIG_ERROR (
 )
 
 :: ╔════════════════════════════════════════════╗
-:: ║              Success Confirmation         ║
+:: ║            Success Confirmation           ║
 :: ╚════════════════════════════════════════════╝
 :: Configuration loaded silently - no output messages
 :: echo %GREEN%Configuration loaded successfully%RESET%
@@ -442,6 +442,7 @@ goto :eof
 :: Note: These functions are available but should be called from main program
 
 :ShowConfig
+:: ═══ Show Config ═════════════════════════════════════════════════════════════
 :: Display current configuration for debugging
 echo.
 echo === CONFIGURATION STATUS ===
@@ -472,7 +473,7 @@ echo Level 5: %fruitColor[5]%%fruitChar[5]%%RESET% %fruitName[5]% (%fruitBonus[5
 echo Level 13: %fruitColor[13]%%fruitChar[13]%%RESET% %fruitName[13]% (%fruitBonus[13]% points)
 echo.
 echo Movement Pattern Sample:
-echo Pac-Man Normal: %PACMAN_NORMAL%
+echo Pacman Normal: %PACMAN_NORMAL%
 echo Ghost Normal L1: %GHOST_NORMAL_L1%
 echo Ghost Vulnerable L1: %GHOST_VULN_L1%
 echo =========================
@@ -480,9 +481,10 @@ echo.
 goto :eof
 
 :ValidateConfig
+:: ═══ Validate Config ═════════════════════════════════════════════════════════
 :: Verify configuration is properly loaded
 if not defined PACMAN_CONFIG_LOADED (
-    echo ERROR: Configuration not loaded! Call pacConfig.bat first.
+    echo ERROR: Configuration not loaded! Call PacConfig.bat first.
     exit /b 1
 )
 goto :eof

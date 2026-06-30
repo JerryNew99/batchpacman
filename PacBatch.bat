@@ -3,7 +3,7 @@
 chcp 65001 >nul
 setlocal EnableDelayedExpansion
 
-call pacConfig.bat
+call PacConfig.bat
 if errorlevel 1 (
     echo ERROR: Could not load configuration
     pause
@@ -15,36 +15,28 @@ set "BG_BLACK=%ESC%[48;2;0;0;0m"
 :: Hide cursor for cleaner display
 <nul set /p "=%ESC%[?25l"
 
-:: Set background to authentic Pac-Man black
+:: Set background to authentic Pacman black
 <nul set /p "=%ESC%[40m"
 <nul set /p "=%ESC%[2J"
 
-:: Monochromatic spectral gradient: Green → Blue → Indigo → Violet
-:: 9 zones using 24-bit RGB - corrected for true spectral colors
-set "WALL_COLOR_TOP=%ESC%[38;2;0;255;0m"         :: Zone 1 - Pure Green (530nm)
-set "WALL_COLOR_MID1=%ESC%[38;2;0;230;95m"       :: Zone 2 - Green-Blue transition
-set "WALL_COLOR_MID2=%ESC%[38;2;0;200;150m"      :: Zone 3 - Green-Blue transition  
-set "WALL_COLOR_MID3=%ESC%[38;2;0;140;220m"      :: Zone 4 - Blue transition
-set "WALL_COLOR_MID4=%ESC%[38;2;0;70;255m"       :: Zone 5 - True Blue (450nm) - CENTER
-set "WALL_COLOR_MID5=%ESC%[38;2;30;50;230m"      :: Zone 6 - Blue-Indigo transition
-set "WALL_COLOR_MID6=%ESC%[38;2;75;0;130m"       :: Zone 7 - Indigo (430nm)
-set "WALL_COLOR_MID7=%ESC%[38;2;95;0;140m"       :: Zone 8 - True Violet transition
-set "WALL_COLOR_BOTTOM=%ESC%[38;2;111;0;161m"    :: Zone 9 - True Violet (400nm)
+:: Wall gradient: one true-spectral color per maze row (green 530nm -> violet
+:: 400nm), generated at runtime by colorgen.bat. Built once by :BuildRowGradient
+:: into ROWCOL_<row>; the renderer and cell-draw cache just look it up.
 
 echo %GRAY%════════════════════════════════════════════════════════════════════════════════════════════════════════════════════
 echo.
 
-if not exist "pacMap02.dat" (
-    echo %RED%ERROR: pacMap02.dat not found! Run NewPacGenM.bat first.
+if not exist "map01.dat" (
+    echo %RED%ERROR: map01.dat not found! Run PacMazeGen.bat first.
     pause
     exit /b 1
 )
 
 :: ╔════════════════════════════════════════════╗
-:: ║          SAFE Data Loading                 ║
+:: ║                Data Loading                ║
 :: ╚════════════════════════════════════════════╝
 
-echo %CYAN%Loading compatible data from pacMap02.dat...
+echo %CYAN%Loading compatible data from map01.dat...
 
 :: Initialize variables - will be overridden by metadata
 set "currentSection="
@@ -67,8 +59,8 @@ set /a "clydeSpawnY=0"
 set /a "fruitX=0"
 set /a "fruitY=0"
 
-:: SAFE loading with metadata parsing and proper pellet handling
-for /F "usebackq delims=" %%A in ("pacMap02.dat") do (
+:: Load map: parse metadata, then dispatch section rows
+for /F "usebackq delims=" %%A in ("map01.dat") do (
     set "line=%%A"
     
     :: Parse metadata from comments first
@@ -83,7 +75,7 @@ for /F "usebackq delims=" %%A in ("pacMap02.dat") do (
         )
     )
     
-    :: Process data sections (original logic)
+    :: Process data sections
     if not "!line!"=="" if not "!line:~0,1!"=="#" (
         
         if "!line!"=="[MAZE_DISPLAY_DATA]" (
@@ -108,7 +100,7 @@ for /F "usebackq delims=" %%A in ("pacMap02.dat") do (
             set "currentSection=POWER_PELLETS"
             echo %CYAN%  Loading power pellet data...
         ) else (
-            :: SAFE processing with all sections handled
+            :: Dispatch the line to its active section handler
             if "!currentSection!"=="MAZE_DISPLAY_DATA" (
                 for /F "tokens=1,2* delims=," %%X in ("!line!") do (
                     if not "%%X"=="" if not "%%Y"=="" if not "%%Z"=="" (
@@ -185,7 +177,7 @@ for /F "usebackq delims=" %%A in ("pacMap02.dat") do (
                     )
                 )
             ) else if "!currentSection!"=="POWER_PELLETS" (
-                :: SAFE power pellet processing - just count them  
+                :: Power pellet rows: just count them
                 for /F "tokens=1,2,3 delims=," %%A in ("!line!") do (
                     if not "%%A"=="" if not "%%B"=="" if not "%%C"=="" (
                         :: Simply acknowledge power pellet exists - no complex processing
@@ -221,7 +213,7 @@ set /a HUD_LBL_Y=MAP_OFFSET_Y-2
 set /a HUD_VAL_Y=MAP_OFFSET_Y-1
 set /a HUD_1UP_X=MAP_OFFSET_X+3
 set /a HUD_SCORE_X=MAP_OFFSET_X+2
-set /a HUD_HI_X=MAP_OFFSET_X+MAP_WIDTH-7
+set /a HUD_HI_X=MAP_OFFSET_X+MAP_WIDTH-9
 
 :: Set ghost scatter coordinates now that dimensions are known
 call :SetGhostScatterCoordinates
@@ -236,8 +228,12 @@ echo %BRIGHT_YELLOW%Controls: W/A/S/D=Move P=Pause/unPause L=add Life X=Exit
 pause
 
 :: ╔════════════════════════════════════════════╗
-:: ║         Game State Initialization         ║
+:: ║         Game State Initialization          ║
 :: ╚════════════════════════════════════════════╝
+:NewGame
+:: ═══ New Game ════════════════════════════════════════════════════════════════
+:: Replay re-enters here (see :Replay): the maze is already parsed in memory, so this
+:: skips the file load + intro and just re-runs all per-game state init below.
 
 :: Global phase state — initialized per level in :StartLevel
 
@@ -270,10 +266,22 @@ set "ghostEatScores[3]=1600"
 set /a "currentLevel=0"
 set /a "gameStep=0"
 set /a "score=0"
-set /a "highScore=10000"   & REM Placeholder high score until persistence is added
-set "showDiagnostics=1"
+set "gameOver="
+:: Load current high score from the board (line 1, sorted descending by hscore.bat).
+:: On any miss (no file / empty / unreadable) fall back to the 10000 default.
+set /a "highScore=10000"
+if exist "%~dp0highscores.txt" (
+    for /f "usebackq tokens=1 delims=," %%a in ("%~dp0highscores.txt") do (
+        set "highScore=%%a" & goto :gotHighScore
+    )
+)
+:gotHighScore
+:: ═══ Got High Score ══════════════════════════════════════════════════════════
+:: Guard: blank/non-numeric parse reverts to the default (digits-only check).
+if not defined highScore set /a "highScore=10000"
+for /f "delims=0123456789" %%z in ("!highScore!") do set /a "highScore=10000"
 
-:: Pac-Man position and movement
+:: Pacman position and movement
 set /a "pacAnim=1"
 set /a "PacmanX=0"
 set /a "PacmanY=0"
@@ -342,16 +350,17 @@ set "CLYDEHomeX=!clydeSpawnX!"  & set "CLYDEHomeY=!clydeSpawnY!"
 set "out="
 
 :: ╔════════════════════════════════════════════╗
-:: ║              Main Game Loop               ║
+:: ║               Main Game Loop               ║
 :: ╚════════════════════════════════════════════╝
 
 :gameLoop
+:: ═══ Game Loop ═══════════════════════════════════════════════════════════════
 if not defined GAME_INITIALIZED call :StartLevel
 
 set "pacDeadThisTick="
 set /a gameStep+=1
 
-:: Snapshot Pac-Man's currently-drawn cell. If he dies this tick, MovePacman may have
+:: Snapshot Pacman's currently-drawn cell. If he dies this tick, MovePacman may have
 :: already advanced PacmanPrev to the new tile (ghost-into-Pac path), losing the cell
 :: actually on screen — PacmanDeath erases this snapshot so no stale glyph remains.
 set "shownPacX=!PacmanX!" & set "shownPacY=!PacmanY!"
@@ -363,7 +372,7 @@ if not "%time:~6,2%"=="!oldClock!" (
     set "oldClock=%time:~6,2%"
 )
 
-:: Pac-Man movement - only move if direction is valid (L/R/U/D)
+:: Pacman movement - only move if direction is valid (L/R/U/D)
 if "!Pacman_direction!"=="U" call :TryMove 0 -1 U
 if "!Pacman_direction!"=="L" call :TryMove -1 0 L
 if "!Pacman_direction!"=="D" call :TryMove 0 1 D
@@ -394,7 +403,7 @@ if !fruitActive! EQU 1 (
     )
 )
 
-:: Cache Pac-Man's node once per tick for all ghost targeting
+:: Cache Pacman's node once per tick for all ghost targeting
 set "pmx=!PacmanX!" & set "pmy=!PacmanY!"
 set "pacManNodeID=!coord[%pmx%,%pmy%]!"
 
@@ -445,7 +454,7 @@ if "!Clyde_mode!"=="EYES" set "_eyes=1" & set "_x=!ClydePrevX!" & set "_y=!Clyde
 if defined _eyes set "out=!out!!cellDraw[%_x%,%_y%]!"
 if defined _eyes call :MoveGhost CLYDE
 
-:: Post-ghost-move collision check — catches ghosts that walked into Pac-Man
+:: Post-ghost-move collision check — catches ghosts that walked into Pacman
 set "ghostEatScore=!ghostEatScores[%ghostsEatenThisPellet%]!"
 if "!Blinky_mode!"=="FRIGHTENED" if !BlinkyX! EQU !PacmanX! if !BlinkyY! EQU !PacmanY! (
     set "popupChar=!popupGhost[%ghostsEatenThisPellet%]!" & set "popupColor=%POPUP_GHOST_COLOR%"
@@ -472,15 +481,19 @@ if "!Clyde_mode!"=="FRIGHTENED" if !ClydeX! EQU !PacmanX! if !ClydeY! EQU !Pacma
     set "Clyde_mode=EYES" & set "ClydePending="
 )
 
-:: Death detection — non-FRIGHTENED, non-EYES ghost at Pac-Man's tile kills him
+:: Death detection — non-FRIGHTENED, non-EYES ghost at Pacman's tile kills him
 if not defined pacDeadThisTick if not "!Blinky_mode!"=="FRIGHTENED" if not "!Blinky_mode!"=="EYES" if !BlinkyX! EQU !PacmanX! if !BlinkyY! EQU !PacmanY! call :PacmanDeath
 if not defined pacDeadThisTick if not "!Pinky_mode!"=="FRIGHTENED" if not "!Pinky_mode!"=="EYES" if !PinkyX! EQU !PacmanX! if !PinkyY! EQU !PacmanY! call :PacmanDeath
 if not defined pacDeadThisTick if not "!Inky_mode!"=="FRIGHTENED" if not "!Inky_mode!"=="EYES" if !InkyX! EQU !PacmanX! if !InkyY! EQU !PacmanY! call :PacmanDeath
 if not defined pacDeadThisTick if not "!Clyde_mode!"=="FRIGHTENED" if not "!Clyde_mode!"=="EYES" if !ClydeX! EQU !PacmanX! if !ClydeY! EQU !PacmanY! call :PacmanDeath
 
+:: Game-over checkpoint — :PacmanDeath sets gameOver on the last life (whether triggered
+:: here or from inside :MoveGhost). Bail now, before any further rendering/flush this tick.
+if defined gameOver goto :GameOver
+
 :: Extra life — award when score crosses the next threshold (skip on death tick;
 :: the death sequence already redrew lives). Capped at pacLivesMax.
-if not defined pacDeadThisTick if !score! GEQ !nextExtraLife! (
+if not defined pacDeadThisTick if !score! GEQ !nextExtraLife! ( 
     if !pacLives! LSS !pacLivesMax! set /a "pacLives+=1" & call :DrawLives
     set /a "nextExtraLife+=PacMan[extraLifeRepeat]"
 )
@@ -488,12 +501,10 @@ if not defined pacDeadThisTick if !score! GEQ !nextExtraLife! (
 :: Display updates
 call :DisplayGameState
 call :RenderGhosts
-rem if "!showDiagnostics!"=="1" call diagnostics.bat
 if !fruitActive! EQU 1 (
     set /a "_rx=MAP_OFFSET_X+fruitX,_ry=MAP_OFFSET_Y+fruitY"
-    set "out=!out!%ESC%[!_ry!;!_rx!H!fruitColor[%currentLevel%]!!fruitChar[%currentLevel%]!"
+    set "out=!out!%ESC%[!_ry!;!_rx!H!fruitColor[%lvl%]!!fruitChar[%lvl%]!"
 )
-rem call :DisplayStats
 
 :: Score popup — drawn over everything while timer runs, cell restored on expiry
 if !popupTimer! GTR 0 (
@@ -514,10 +525,9 @@ set "out="
 if !pelletsRemaining! LEQ 0 call :WinLevel
 
 :: Input handling - change direction only
-:: Key order: P=1 X=2 W=3 A=4 S=5 D=6 I=7 C=8 L=9 Q=10(default)
-choice /c PXWASDICLQ /t 1 /d Q /n >nul
+:: Key order: P=1 X=2 W=3 A=4 S=5 D=6 I=7 C=8 L=9 Q=10(default) K=11
+choice /c PXWASDICLQK /t 1 /d Q /n >nul
 set "inputLevel=!errorlevel!"
-rem if !inputLevel! EQU 7 call :ToggleDiagnostics
 if !inputLevel! EQU 9 (
     if !pacLives! LSS !pacLivesMax! (
         set /a "pacLives+=1"
@@ -528,18 +538,29 @@ if !inputLevel! EQU 9 (
     if !inputLevel! EQU 5 set "Pacman_direction=D"
     if !inputLevel! EQU 4 set "Pacman_direction=L"
     if !inputLevel! EQU 3 set "Pacman_direction=U"
-    if !inputLevel! EQU 2 exit
+    if !inputLevel! EQU 2 goto :ShowBoardAndExit
     if !inputLevel! EQU 1 goto :pauseMode
+    if !inputLevel! EQU 11 goto :skipLevel
 )
 goto :gameLoop
 
 :pauseMode
-<nul set /p ".=%ESC%[!PAUSE_MSG_Y!;!PAUSE_MSG_X!H%MESSAGE_COLOR%Paused, Press P to continue%RESET%"
+:: ═══ Pause Mode ══════════════════════════════════════════════════════════════
+<nul set /p ".=%ESC%[!PAUSE_MSG_Y!;!PAUSE_MSG_X!H%PEACH_WHITE%Paused, Press P to continue%RESET%"
 choice /c P /n >nul
 <nul set /p ".=%ESC%[!PAUSE_MSG_Y!;!PAUSE_MSG_X!H%ESC%[K"
 goto :gameLoop
 
+:skipLevel
+:: ═══ Skip Level ══════════════════════════════════════════════════════════════
+:: TEMP/DEBUG: K jumps to the next level (clears the init flag so StartLevel re-runs and
+:: bumps currentLevel). Same core as :WinLevel, minus the "COMPLETE" banner. Remove before shipping.
+set "GAME_INITIALIZED="
+call :ResetPellets
+goto :gameLoop
+
 :WinLevel
+:: ═══ Win Level ═══════════════════════════════════════════════════════════════
 call :SetCursorPosition 0 30 INFO
 <nul set /p ="%BRIGHT_GREEN%LEVEL !currentLevel! COMPLETE! All pellets eaten! Score: !score!"
 timeout /t 2 /nobreak >nul
@@ -550,7 +571,8 @@ call :ResetPellets
 goto :eof
 
 :PacmanDeath
-:: Guard — only fires once per tick even if multiple ghosts overlap Pac-Man
+:: ═══ Pacman Death ════════════════════════════════════════════════════════════
+:: Guard — only fires once per tick even if multiple ghosts overlap Pacman
 set "pacDeadThisTick=1"
 
 :: Discard buffered partial frame — stale positions; full forced redraw follows
@@ -558,12 +580,12 @@ set "out="
 set /a "popupTimer=0"
 
 :: ── Death animation — spin frames E041-E04D at the death tile ────────────────
-:: Clear Pac-Man and the 4 ghosts (and active fruit) so only Pac-Man's spin shows;
+:: Clear Pacman and the 4 ghosts (and active fruit) so only Pacman's spin shows;
 :: a full maze redraw + RespawnGhosts follows below. Frames drawn directly with a
 :: clock-based :DelayCs between them (no process spawn; timeout is whole-seconds only).
 :: IMPORTANT: erase at BOTH current and Prev cells. PacmanDeath discarded this tick's
 :: buffered restores, so the screen still shows last tick's (Prev) positions — and
-:: death detection runs before Pac-Man's new draw, so his old glyph is still up too.
+:: death detection runs before Pacman's new draw, so his old glyph is still up too.
 <nul set /p ".=!cellDraw[%shownPacX%,%shownPacY%]!!cellDraw[%PacmanX%,%PacmanY%]!!cellDraw[%PacmanPrevX%,%PacmanPrevY%]!"
 <nul set /p ".=!cellDraw[%BlinkyX%,%BlinkyY%]!!cellDraw[%BlinkyPrevX%,%BlinkyPrevY%]!!cellDraw[%PinkyX%,%PinkyY%]!!cellDraw[%PinkyPrevX%,%PinkyPrevY%]!"
 <nul set /p ".=!cellDraw[%InkyX%,%InkyY%]!!cellDraw[%InkyPrevX%,%InkyPrevY%]!!cellDraw[%ClydeX%,%ClydeY%]!!cellDraw[%ClydePrevX%,%ClydePrevY%]!"
@@ -577,7 +599,11 @@ for /L %%f in (1,1,%DEATH_FRAME_COUNT%) do (
 <nul set /p ".=!cellDraw[%PacmanX%,%PacmanY%]!"
 
 set /a "pacLives-=1"
-if !pacLives! LEQ 0 goto :GameOver
+:: Out of lives — flag game-over and return to the loop, which bails to :GameOver at the
+:: tick's death checkpoint. Returning (instead of goto-ing out of this called routine)
+:: keeps the call stack balanced, so an in-process replay doesn't leak call frames.
+if !pacLives! LEQ 0 set "gameOver=1"
+if !pacLives! LEQ 0 goto :eof
 
 :: Erase active fruit from screen and cancel its state
 if !fruitActive! EQU 1 (
@@ -601,7 +627,7 @@ call :RenderMazeDisplay force
 timeout /t 3 /nobreak >nul
 <nul set /p ".=%ESC%[%MSG_Y%;%READY_MSG_X%H     "
 
-:: Put Pac-Man back at spawn
+:: Put Pacman back at spawn
 set "Pacman_direction=X"
 set "PacmanPrevX=%pacManSpawnX%"
 set "PacmanPrevY=%pacManSpawnY%"
@@ -610,12 +636,33 @@ call :MovePacman %pacManSpawnX% %pacManSpawnY% X
 goto :eof
 
 :GameOver
-:: Writes GAME OVER at MSG position (Namco red RGB 252,0,0), holds 3s, exits.
+:: ═══ Game Over ═══════════════════════════════════════════════════════════════
+:: Writes GAME OVER at MSG position (Namco red RGB 252,0,0), holds 3s, then shows the board.
 <nul set /p ".=%ESC%[%MSG_Y%;%GAMEOVER_MSG_X%H%ESC%[38;2;252;0;0mGAME OVER!%ESC%[0m"
 timeout /t 3 /nobreak >nul
+
+:ShowBoardAndExit
+:: ═══ Show Board And Exit ═════════════════════════════════════════════════════
+:: Single game-end exit: always hand the final score to hscore.bat (submit if it cracks
+:: the top 10, show the board, and ask "play again?") regardless of whether the player
+:: died or quit. hscore returns 10 when the player chose to replay.
+cls
+call "%~dp0hscore.bat" !score! play
+if errorlevel 10 goto :Replay
 exit
 
+:Replay
+:: ═══ Replay ══════════════════════════════════════════════════════════════════
+:: Play again, in-process: restore pellets from the in-memory backup (we can't re-parse
+:: the .dat from here) and clear the level flag so :StartLevel rebuilds the round, then
+:: re-enter per-game init at :NewGame. Reuses the maze already in memory, skipping the
+:: slow file load + intro that a full relaunch would incur.
+set "GAME_INITIALIZED="
+call :ResetPellets
+goto :NewGame
+
 :DelayCs
+:: ═══ Delay Cs ════════════════════════════════════════════════════════════════
 :: Sub-second sleep WITHOUT spawning a process — busy-waits ~%1 centiseconds (1cs=10ms)
 :: by reading the wall clock, same idea as the power-pellet flash but using the
 :: hundredths field. %time% = HH:MM:SS.CC; seconds at ~6,2 and centisec at ~9,2 are
@@ -631,13 +678,11 @@ goto :eof
 
 
 :StartLevel
-:: ═══════════════════════════════════════════════════════════════════════════════
+:: ═══ Start Level ═════════════════════════════════════════════════════════════
 :: Level initialization — called once per level start
-:: ═══════════════════════════════════════════════════════════════════════════════
 
 :: Advance level counter
 set /a "currentLevel+=1"
-if !currentLevel! GTR 13 set /a "currentLevel=13"
 
 :: ── Speed pattern selection ──────────────────────────────────────────────────
 if !currentLevel! EQU 1 (
@@ -656,6 +701,7 @@ if !currentLevel! EQU 1 (
 
 :: ── Elroy thresholds for this level ─────────────────────────────────────────
 set "lvl=!currentLevel!"
+if !lvl! GTR %FRUIT_MAX_LEVEL% set "lvl=%FRUIT_MAX_LEVEL%"
 set /a "currentElroy1Threshold=!elroy1Threshold[%lvl%]!"
 set /a "currentElroy2Threshold=!elroy2Threshold[%lvl%]!"
 
@@ -679,7 +725,7 @@ call :DrawHUDLabels
 timeout /t 3 /nobreak >nul
 <nul set /p ".=%ESC%[%MSG_Y%;%READY_MSG_X%H     "
 
-:: ── Spawn Pac-Man ───────────────────────────────────────────────────────────
+:: ── Spawn Pacman ───────────────────────────────────────────────────────────
 set "Pacman_direction=X"
 set "PacmanPrevX=%pacManSpawnX%"
 set "PacmanPrevY=%pacManSpawnY%"
@@ -690,9 +736,8 @@ goto :eof
 
 
 :ResetPellets
-:: ═══════════════════════════════════════════════════════════════════════════════
+:: ═══ Reset Pellets ═══════════════════════════════════════════════════════════
 :: Reset all pellets from backup copy for new level
-:: ═══════════════════════════════════════════════════════════════════════════════
 set /a "pelletsRemaining=0"
 set /a "powerPelletCount=0"
 
@@ -742,21 +787,20 @@ call :RespawnGhosts
 goto :eof
 
 :: ╔════════════════════════════════════════════╗
-:: ║        Power Pellet Flash System          ║
+:: ║         Power Pellet Flash System          ║
 :: ╚════════════════════════════════════════════╝
 
 :UpdatePowerPelletFlash
-:: ═══════════════════════════════════════════════════════════════════════════════
-:: OPTIMIZATION: Efficient Power Pellet Flashing System
-:: ═══════════════════════════════════════════════════════════════════════════════  
-:: ALGORITHM: Time-based flashing alternates between normal/flash colors
-:: PERFORMANCE: Batch updates all power pellets using indexed position arrays
-:: EFFICIENCY: Only processes active pellets (powerPelletCount), skips removed ones
+:: ═══ Update Power Pellet Flash ═══════════════════════════════════════════════
+:: Efficient Power Pellet Flashing System
+:: Time-based flashing alternates between normal/flash colors
+:: Batch updates all power pellets using indexed position arrays
+:: Only processes active pellets (powerPelletCount), skips removed ones
 :: Set flash color based on state
 if !powerPelletFlashState! equ 1 (
     set "powerPelletFlashColor=%POWER_PELLET_COLOR_FLASH%"
 ) else (
-    set "powerPelletFlashColor=%POWER_PELLET_COLOR_NORMAL%"
+    set "powerPelletFlashColor=%PEACH_WHITE%"
 )
 
 :: Update all power pellet slots - skips eaten ones via if defined
@@ -770,6 +814,7 @@ if !powerPelletCount! GTR 0 (
 goto :eof
 
 :RemovePowerPelletFromTracking
+:: ═══ Remove Power Pellet From Tracking ═══════════════════════════════════════
 :: Remove eaten power pellet from position tracking
 set "targetX=%~1"
 set "targetY=%~2"
@@ -789,32 +834,17 @@ if !powerPelletCount! GTR 0 (
 goto :eof
 
 :: ╔════════════════════════════════════════════╗
-:: ║           Rendering Functions              ║
+:: ║            Rendering Functions             ║
 :: ╚════════════════════════════════════════════╝
 
 :RenderMazeDisplay
+:: ═══ Render Maze Display ═════════════════════════════════════════════════════
 :: Only render maze once at startup unless forced
 if defined MAZE_RENDERED if not "%1"=="force" goto :eof
 
 
-:: ═══════════════════════════════════════════════════════════════════════════════
-:: OPTIMIZATION: Pre-calculated Gradient Zone Boundaries
-:: ═══════════════════════════════════════════════════════════════════════════════
-:: PERFORMANCE GAIN: Calculate 9-zone boundaries once vs per-position calculation  
-:: ALGORITHM: Divides maze height into 9 color zones for smooth wall gradient effect
-:: TRADE-OFF: Uses more variables but eliminates repeated division operations during rendering
-if not defined GRADIENT_ZONES_CALCULATED (
-    set /a "zone_height=MAP_HEIGHT/9"  
-    set /a "zone_1=zone_height"
-    set /a "zone_2=zone_height*2"  
-    set /a "zone_3=zone_height*3"
-    set /a "zone_4=zone_height*4"
-    set /a "zone_5=zone_height*5"
-    set /a "zone_6=zone_height*6"
-    set /a "zone_7=zone_height*7"
-    set /a "zone_8=zone_height*8"
-    set "GRADIENT_ZONES_CALCULATED=1"
-)
+:: ── Per-row spectral wall gradient (built once via colorgen.bat) ─────────────
+call :BuildRowGradient
 
 :: Fast row-by-row rendering with gradient support
 set /a "display_end_x=MAP_WIDTH-1"
@@ -825,45 +855,27 @@ for /L %%y in (0,1,!display_end_y!) do (
     <nul set /p ".=%ESC%[!real_y!;%MAP_OFFSET_X%H"
     set "MAZE_ROW="
     
-    :: Calculate gradient color for this row - 9 ZONE LOGIC
-    if %%y LEQ !zone_1! (
-        set "ROW_WALL_COLOR=%WALL_COLOR_TOP%"
-    ) else if %%y LEQ !zone_2! (
-        set "ROW_WALL_COLOR=%WALL_COLOR_MID1%"
-    ) else if %%y LEQ !zone_3! (
-        set "ROW_WALL_COLOR=%WALL_COLOR_MID2%"
-    ) else if %%y LEQ !zone_4! (
-        set "ROW_WALL_COLOR=%WALL_COLOR_MID3%"
-    ) else if %%y LEQ !zone_5! (
-        set "ROW_WALL_COLOR=%WALL_COLOR_MID4%"
-    ) else if %%y LEQ !zone_6! (
-        set "ROW_WALL_COLOR=%WALL_COLOR_MID5%"
-    ) else if %%y LEQ !zone_7! (
-        set "ROW_WALL_COLOR=%WALL_COLOR_MID6%"
-    ) else if %%y LEQ !zone_8! (
-        set "ROW_WALL_COLOR=%WALL_COLOR_MID7%"
-    ) else (
-        set "ROW_WALL_COLOR=%WALL_COLOR_BOTTOM%"
-    )
+    :: Per-row spectral wall color (precomputed lookup)
+    set "ROW_WALL_COLOR=!ROWCOL_%%y!"
     
     for /L %%x in (0,1,!display_end_x!) do (
         set "char=!mazeDisplayData[%%x,%%y]!"
         if defined char (
-            :: Enhanced inline color logic with gradient support
+            :: Inline color logic with gradient support
             if "!char!"=="%BLANK_PATH%" (
                 set "MAZE_ROW=!MAZE_ROW!%BG_BLACK% "
             ) else if "!char!"=="%PELLET%" (
-                set "MAZE_ROW=!MAZE_ROW!%PELLET_COLOR%%PELLET_GLYPH%"
+                set "MAZE_ROW=!MAZE_ROW!%PEACH_WHITE%%PELLET_GLYPH%"
             ) else if "!char!"=="%BLANK_VOID%" (
                 set "MAZE_ROW=!MAZE_ROW!%BG_BLACK% "
             ) else if "!char!"=="%POWER_PELLET%" (
-                set "MAZE_ROW=!MAZE_ROW!%POWER_PELLET_COLOR%%POWER_PELLET_GLYPH%"
+                set "MAZE_ROW=!MAZE_ROW!%PEACH_WHITE%%POWER_PELLET_GLYPH%"
             ) else if "!char!"=="%TUNNEL%" (
                 set "MAZE_ROW=!MAZE_ROW!%BG_BLACK% "
             ) else if "!char!"=="%TELEPORT%" (
                 set "MAZE_ROW=!MAZE_ROW!%BG_BLACK% "
             ) else if "!char!"=="%GHOST_GATE%" (
-                set "MAZE_ROW=!MAZE_ROW!%GHOST_GATE_COLOR%!char!"
+                set "MAZE_ROW=!MAZE_ROW!%PEACH_WHITE%!char!"
             ) else (
                 :: GRADIENT WALLS - Use pre-calculated row color
                 set "MAZE_ROW=!MAZE_ROW!!ROW_WALL_COLOR!!char!"
@@ -882,6 +894,7 @@ call :RespawnGhosts
 goto :eof
 
 :RespawnGhosts
+:: ═══ Respawn Ghosts ══════════════════════════════════════════════════════════
 :: Returns all 4 ghosts to dat-defined spawn positions, SCATTER mode, cleared state.
 :: Called automatically by RenderMazeDisplay on every forced redraw.
 set /a "BlinkyX=blinkySpawnX" & set /a "BlinkyY=blinkySpawnY"
@@ -910,61 +923,9 @@ set /a "frightenedTimer=0"
 set /a "ghostsEatenThisPellet=0"
 goto :eof
 
-:ColorMazeChar
-set "char=%~1"
-set "y_pos=%~2"
-
-:: Check if char is undefined before processing
-if not defined char goto :eof
-
-:: Check most frequent characters first (descending frequency)
-if "%char%"=="%BLANK_PATH%" (
-    <nul set /p ="%BG_BLACK% "
-) else if "%char%"=="%PELLET%" (
-    <nul set /p ="%PELLET_COLOR%%PELLET%"
- ) else if "%char%"=="%BLANK_VOID%" (
-    <nul set /p ="%BG_BLACK% "
- ) else if "%char%"=="%POWER_PELLET%" (
-    <nul set /p ="%POWER_PELLET_COLOR%%POWER_PELLET%"
-) else if "%char%"=="%TUNNEL%" (
-    <nul set /p ="%BG_BLACK% "
-) else if "%char%"=="%TELEPORT%" (
-    <nul set /p ="%BG_BLACK% "
-) else if "%char%"=="%GHOST_GATE%" (
-    <nul set /p ="%GHOST_GATE_COLOR%%GHOST_GATE%"
-) else (
-    :: GRADIENT WALL COLORS - Calculate based on Y position
-    call :GetGradientWallColor %y_pos%
-    <nul set /p ="!GRADIENT_WALL_COLOR!%char%"
-)
-goto :eof
-
-:GetGradientWallColor
-set /a "y_pos=%~1"
-:: Use pre-calculated gradient zones - Select color based on Y position
-if %y_pos% LEQ %zone_1% (
-    set "GRADIENT_WALL_COLOR=%WALL_COLOR_TOP%"
-) else if %y_pos% LEQ %zone_2% (
-    set "GRADIENT_WALL_COLOR=%WALL_COLOR_MID1%"
-) else if %y_pos% LEQ %zone_3% (
-    set "GRADIENT_WALL_COLOR=%WALL_COLOR_MID2%"
-) else if %y_pos% LEQ %zone_4% (
-    set "GRADIENT_WALL_COLOR=%WALL_COLOR_MID3%"
-) else if %y_pos% LEQ %zone_5% (
-    set "GRADIENT_WALL_COLOR=%WALL_COLOR_MID4%"
-) else if %y_pos% LEQ %zone_6% (
-    set "GRADIENT_WALL_COLOR=%WALL_COLOR_MID5%"
-) else if %y_pos% LEQ %zone_7% (
-    set "GRADIENT_WALL_COLOR=%WALL_COLOR_MID6%"
-) else if %y_pos% LEQ %zone_8% (
-    set "GRADIENT_WALL_COLOR=%WALL_COLOR_MID7%"
-) else (
-    set "GRADIENT_WALL_COLOR=%WALL_COLOR_BOTTOM%"
-)
-goto :eof
-
 :RenderGhosts
-:: Ultra-fast render - restore old positions and draw new ones
+:: ═══ Render Ghosts ═══════════════════════════════════════════════════════════
+:: Restore old entity cells, then draw all entities at new positions
 :: Everything appends to the per-tick out buffer — zero console writes here
 set "bpx=!BlinkyPrevX!" & set "bpy=!BlinkyPrevY!"
 set "out=!out!!cellDraw[%bpx%,%bpy%]!"
@@ -1018,9 +979,10 @@ if "!Clyde_mode!"=="FRIGHTENED" (set "out=!out!!fColor!!gFright!") else if "!Cly
 goto :eof
 
 :: ╔════════════════════════════════════════════╗
-:: ║            Utility Functions               ║
+:: ║             Utility Functions              ║
 :: ╚════════════════════════════════════════════╝
 :SetCursorPosition
+:: ═══ Set Cursor Position ═════════════════════════════════════════════════════
 set "x=%~1"
 set "y=%~2" 
 set "element=%~3"
@@ -1040,15 +1002,17 @@ if "%element%"=="MAP" (
 goto :eof
 
 :: ╔════════════════════════════════════════════╗
-:: ║          Enhanced Debug Display            ║
+:: ║            HUD & Score Display             ║
 :: ╚════════════════════════════════════════════╝
 :DrawFruitHistory
+:: ═══ Draw Fruit History ══════════════════════════════════════════════════════
 :: Draws both lives (left) and fruit history (right) on the HUD row below the maze.
 call :DrawLives
 call :DrawFruitIcons
 goto :eof
 
 :DrawLives
+:: ═══ Draw Lives ══════════════════════════════════════════════════════════════
 :: Clear the life zone, then draw spare-life glyphs (pacLives-1) sliced from the precomputed strip.
 set /a "_fhy=MAP_OFFSET_Y+MAP_HEIGHT" & set /a "_flx=MAP_OFFSET_X+2"
 set /a "_fli=pacLives-1"
@@ -1056,38 +1020,53 @@ set /a "_fli=pacLives-1"
 goto :eof
 
 :DrawFruitIcons
+:: ═══ Draw Fruit Icons ════════════════════════════════════════════════════════
 :: Fruit history, right-anchored. Oldest shown level at the right edge, newer levels grow leftward.
-:: Caps display at the most recent FRUIT_DISPLAY_MAX (7) levels.
+:: Caps display at the most recent FRUIT_DISPLAY_MAX (7) levels. Levels past
+:: FRUIT_MAX_LEVEL (13) clamp to the last entry (Key), so the strip fills with keys.
 set /a "_fhy=MAP_OFFSET_Y+MAP_HEIGHT" & set /a "_fhx=MAP_OFFSET_X+MAP_WIDTH-3"
 set /a "_fhStart=currentLevel-FRUIT_DISPLAY_MAX+1"
 if !_fhStart! LSS 1 set "_fhStart=1"
 for /l %%i in (!_fhStart!,1,!currentLevel!) do (
-    <nul set /p ".=%ESC%[!_fhy!;!_fhx!H!fruitColor[%%i]!!fruitChar[%%i]!%ESC%[0m"
+    set /a "_fi=%%i" & if !_fi! GTR %FRUIT_MAX_LEVEL% set "_fi=%FRUIT_MAX_LEVEL%"
+    call :DrawFruitIcon !_fi!
     set /a "_fhx-=1"
 )
 goto :eof
 
+:DrawFruitIcon
+:: ═══ Draw Fruit Icon ═════════════════════════════════════════════════════════
+:: One fruit glyph at the current strip cursor (_fhx,_fhy). %1 is the clamped level index;
+:: passed as an arg so it percent-expands into the array name before the (single-pass)
+:: delayed expansion runs — nested !fruitColor[!_fi!]! does not resolve and prints literally.
+<nul set /p ".=%ESC%[!_fhy!;!_fhx!H!fruitColor[%1]!!fruitChar[%1]!%ESC%[0m"
+goto :eof
+
 :DisplayGameState
-:: Score value on the HUD value row. Label + high score are static (see :DrawHUDLabels).
+:: ═══ Display Game State ══════════════════════════════════════════════════════
+:: Score value on the HUD value row. Label + (stored) high score are static (see :DrawHUDLabels).
 :: No clear needed — the score only grows, so new digits overwrite old ones in place.
-set "out=!out!%ESC%[%HUD_VAL_Y%;%HUD_SCORE_X%H%MESSAGE_COLOR%!score!%RESET%"
+set "out=!out!%ESC%[%HUD_VAL_Y%;%HUD_SCORE_X%H%PEACH_WHITE%!score!%RESET%"
+:: Arcade behavior: once the active score beats the stored high score, the HighScore
+:: spot tracks the live score (same in-place overwrite, redrawn per frame from here on).
+if !score! GTR !highScore! set "out=!out!%ESC%[%HUD_VAL_Y%;%HUD_HI_X%H%PEACH_WHITE%!score!%RESET%"
 goto :eof
 
 :DrawHUDLabels
+:: ═══ Draw HUD Labels ═════════════════════════════════════════════════════════
 :: Static top-HUD content — drawn once per full redraw (cls wipes rows above the maze).
 :: Includes the high score value, which is currently a fixed placeholder; once it goes live,
 :: move its redraw into the scoring code path so it updates only when it actually changes.
-<nul set /p ".=%ESC%[%HUD_LBL_Y%;%HUD_1UP_X%H%MESSAGE_COLOR%1UP:%ESC%[%HUD_LBL_Y%;%HUD_HI_X%HHSCORE%ESC%[%HUD_VAL_Y%;%HUD_HI_X%H!highScore!%RESET%"
+<nul set /p ".=%ESC%[%HUD_LBL_Y%;%HUD_1UP_X%H%PEACH_WHITE%1UP:%ESC%[%HUD_LBL_Y%;%HUD_HI_X%HHScore%ESC%[%HUD_VAL_Y%;%HUD_HI_X%H!highScore!%RESET%"
 goto :eof
 
 
 :: ╔════════════════════════════════════════════╗
-:: ║            Pacman Movement                 ║
+:: ║              Pacman Movement               ║
 :: ╚════════════════════════════════════════════╝
 
-:: *** TRY MOVE FUNCTION - MAIN PACMAN MOVEMENT HANDLER ***
-:: *** ENHANCED TRY MOVE FUNCTION WITH TELEPORT SUPPORT ***
 :TryMove
+:: ═══ Try Move ════════════════════════════════════════════════════════════════
 set /a "testPacmanX=PacmanX+%1"
 set /a "testPacmanY=PacmanY+%2"
 set "newDirection=%3"
@@ -1121,8 +1100,8 @@ rem <nul set /p ="VALID - MOVING!"
 call :MovePacman %testPacmanX% %testPacmanY% %newDirection%
 goto :eof
 
-::  *** IMPROVED MOVEPACMAN WITH HYBRID PELLET EATING ***
 :MovePacman
+:: ═══ Move Pacman ═════════════════════════════════════════════════════════════
 :: Restore old position via precomputed cellDraw string (gradient baked in)
 set "out=!out!!cellDraw[%PacmanPrevX%,%PacmanPrevY%]!"
 
@@ -1164,14 +1143,14 @@ if !pelletsEaten! EQU !fruitAppearDots[1]! if !fruitSpawned1! EQU 0 (
     set "fruitTimer=!fruitDisplayTime!"
     set "fruitSpawned1=1"
     set /a "_rx=MAP_OFFSET_X+fruitX,_ry=MAP_OFFSET_Y+fruitY"
-    set "out=!out!%ESC%[!_ry!;!_rx!H!fruitColor[%currentLevel%]!!fruitChar[%currentLevel%]!"
+    set "out=!out!%ESC%[!_ry!;!_rx!H!fruitColor[%lvl%]!!fruitChar[%lvl%]!"
 )
 if !pelletsEaten! EQU !fruitAppearDots[2]! if !fruitSpawned2! EQU 0 (
     set "fruitActive=1"
     set "fruitTimer=!fruitDisplayTime!"
     set "fruitSpawned2=1"
     set /a "_rx=MAP_OFFSET_X+fruitX,_ry=MAP_OFFSET_Y+fruitY"
-    set "out=!out!%ESC%[!_ry!;!_rx!H!fruitColor[%currentLevel%]!!fruitChar[%currentLevel%]!"
+    set "out=!out!%ESC%[!_ry!;!_rx!H!fruitColor[%lvl%]!!fruitChar[%lvl%]!"
 )
 
 
@@ -1181,12 +1160,12 @@ if !fruitActive! EQU 1 (
         set /a "score+=currentFruitBonus"
         set /a "totalFruitsEaten+=1"
         set "fruitActive=0"
-        set "popupChar=!popupFruit[%currentLevel%]!" & set "popupColor=%POPUP_FRUIT_COLOR%"
+        set "popupChar=!popupFruit[%lvl%]!" & set "popupColor=%POPUP_FRUIT_COLOR%"
         set /a "popupX=fruitX, popupY=fruitY, popupTimer=POPUP_DURATION"
      )
 )
 
-:: Ghost eating — Pac-Man lands on a FRIGHTENED ghost
+:: Ghost eating — Pacman lands on a FRIGHTENED ghost
 set "ghostEatScore=!ghostEatScores[%ghostsEatenThisPellet%]!"
 if "!Blinky_mode!"=="FRIGHTENED" if !BlinkyX! EQU !PacmanX! if !BlinkyY! EQU !PacmanY! (
     set "popupChar=!popupGhost[%ghostsEatenThisPellet%]!" & set "popupColor=%POPUP_GHOST_COLOR%"
@@ -1213,7 +1192,7 @@ if "!Clyde_mode!"=="FRIGHTENED" if !ClydeX! EQU !PacmanX! if !ClydeY! EQU !Pacma
     set "Clyde_mode=EYES" & set "ClydePending="
 )
 
-:: Death detection — Pac-Man walked into a non-FRIGHTENED, non-EYES ghost
+:: Death detection — Pacman walked into a non-FRIGHTENED, non-EYES ghost
 if not defined pacDeadThisTick if not "!Blinky_mode!"=="FRIGHTENED" if not "!Blinky_mode!"=="EYES" if !BlinkyX! EQU !PacmanX! if !BlinkyY! EQU !PacmanY! call :PacmanDeath
 if not defined pacDeadThisTick if not "!Pinky_mode!"=="FRIGHTENED" if not "!Pinky_mode!"=="EYES" if !PinkyX! EQU !PacmanX! if !PinkyY! EQU !PacmanY! call :PacmanDeath
 if not defined pacDeadThisTick if not "!Inky_mode!"=="FRIGHTENED" if not "!Inky_mode!"=="EYES" if !InkyX! EQU !PacmanX! if !InkyY! EQU !PacmanY! call :PacmanDeath
@@ -1225,7 +1204,7 @@ call set "_pc=%%pacSprite[!Pacman_direction!,!pacAnim!]%%"
 set /a "_rx=MAP_OFFSET_X+PacmanX,_ry=MAP_OFFSET_Y+PacmanY"
 set "out=!out!%ESC%[!_ry!;!_rx!H%PACMAN_COLOR%!_pc!"
 
-:: Store coordinates for next restoration  
+:: Store coordinates for next restoration
 set "PacmanPrevX=%PacmanX%"
 set "PacmanPrevY=%PacmanY%"
 goto :eof
@@ -1234,14 +1213,11 @@ goto :eof
 
 
 :: ╔════════════════════════════════════════════╗
-:: ║              Entity Management             ║
-:: ╚════════════════════════════════════════════╝
-
-:: ╔════════════════════════════════════════════╗
 :: ║            Unified Ghost System            ║
 :: ╚════════════════════════════════════════════╝
 
 :MoveGhost
+:: ═══ Move Ghost ══════════════════════════════════════════════════════════════
 :: Universal ghost movement handler with look-ahead intersection pre-computation
 :: Parameter: %1 = Ghost type (BLINKY, PINKY, INKY, CLYDE)
 set "ghostType=%1"
@@ -1428,6 +1404,7 @@ goto :eof
 
 
 :GetBestDirection
+:: ═══ Get Best Direction ══════════════════════════════════════════════════════
 :: Params: %1=ghostX, %2=ghostY, %3=ghostType, %4=currentDir
 set /a "ghostX=%1"
 set /a "ghostY=%2"
@@ -1458,7 +1435,7 @@ if "!ghostMode!"=="EYES" (
             set /a "targetX=PacmanX+4", "targetY=PacmanY"
         )
     ) else if "%ghostType%"=="INKY" (
-        :: 2 tiles ahead of Pac-Man, then double the vector from Blinky
+        :: 2 tiles ahead of Pacman, then double the vector from Blinky
         if "%Pacman_direction%"=="U" (
             set /a "tx=PacmanX", "ty=PacmanY-2"
         ) else if "%Pacman_direction%"=="D" (
@@ -1508,6 +1485,7 @@ if "!ghostNodeID!"=="" (
 goto :eof
 
 :CheckDir
+:: ═══ Check Dir ═══════════════════════════════════════════════════════════════
 :: Params: %1=Dir, %2=dx, %3=dy
 :: Arcade-accurate: measure squared Euclidean from candidate tile (one step ahead) to true target
 set "dir=%1"
@@ -1527,6 +1505,7 @@ set /a "candX=ghostX+cdx", "candY=ghostY+cdy"
 goto :CheckDirMeasure
 
 :CheckDirFallback
+:: ═══ Check Dir Fallback ══════════════════════════════════════════════════════
 set /a "candX=ghostX+cdx", "candY=ghostY+cdy"
 set "cx=!candX!" & set "cy=!candY!"
 call set "testTile=%%roadMapData[%cx%,%cy%]%%"
@@ -1534,6 +1513,7 @@ if "!testTile!"=="" goto :eof
 if !testTile! LSS 1 goto :eof
 
 :CheckDirMeasure
+:: ═══ Check Dir Measure ═══════════════════════════════════════════════════════
 set /a "ex=candX-targetX", "ey=candY-targetY", "dist=ex*ex+ey*ey"
 if !dist! LSS !bestDistance! (
     set "bestDirection=%dir%"
@@ -1541,12 +1521,8 @@ if !dist! LSS !bestDistance! (
 )
 goto :eof
 
-
-:ToggleDiagnostics
-if "!showDiagnostics!"=="1" ( set "showDiagnostics=0" ) else ( set "showDiagnostics=1" )
-goto :eof
-
 :AdvancePhase
+:: ═══ Advance Phase ═══════════════════════════════════════════════════════════
 set /a "globalPhaseIndex+=1"
 if !globalPhaseIndex! GTR 7 set /a "globalPhaseIndex=7"
 set "pi=!globalPhaseIndex!"
@@ -1556,6 +1532,7 @@ call :ReverseGhosts
 goto :eof
 
 :ReverseGhosts
+:: ═══ Reverse Ghosts ══════════════════════════════════════════════════════════
 :: Deferred reversal on phase change - FRIGHTENED and EYES exempt
 :: Sets reverse flag; actual direction flip fires on next tile entry in MoveGhost
 if not "!Blinky_mode!"=="FRIGHTENED" if not "!Blinky_mode!"=="EYES" set "BlinkyReverse=1"
@@ -1565,6 +1542,7 @@ if not "!Clyde_mode!"=="FRIGHTENED"  if not "!Clyde_mode!"=="EYES"  set "ClydeRe
 goto :eof
 
 :ActivateFrightened
+:: ═══ Activate Frightened ═════════════════════════════════════════════════════
 :: Set CHASE/SCATTER ghosts to FRIGHTENED and mark for deferred reversal
 :: Reversal applies when each ghost next enters a tile (not instantly)
 if not "!Blinky_mode!"=="FRIGHTENED" if not "!Blinky_mode!"=="EYES" ( set "Blinky_mode=FRIGHTENED" & set "BlinkyReverse=1" )
@@ -1574,6 +1552,7 @@ if not "!Clyde_mode!"=="FRIGHTENED"  if not "!Clyde_mode!"=="EYES"  ( set "Clyde
 goto :eof
 
 :GetFrightenedDirection
+:: ═══ Get Frightened Direction ════════════════════════════════════════════════
 :: Random direction at intersections for frightened ghosts
 :: Params: %1=ghostX %2=ghostY %3=currentDir  Returns: bestDirection
 set /a "ghostX=%1"
@@ -1596,6 +1575,7 @@ call :TryFDir !d4!
 goto :eof
 
 :TryFDir
+:: ═══ Try F Dir ═══════════════════════════════════════════════════════════════
 :: Test one direction for frightened movement - sets bestDirection if valid
 if not "!bestDirection!"=="" goto :eof
 set "fdir=%1"
@@ -1612,18 +1592,10 @@ if !ftile! GEQ 1 set "bestDirection=!fdir!"
 goto :eof
 
 :SetGhostScatterCoordinates
-    REM ═══════════════════════════════════════════════════════════════════════════════
-    REM  GHOST SCATTER COORDINATE CALCULATOR
-    REM ═══════════════════════════════════════════════════════════════════════════════
-    REM  PURPOSE: Set scatter target corners for each ghost based on map dimensions
-    REM  USAGE: Called after MAP_WIDTH and MAP_HEIGHT are determined
-    REM  
-    REM  SCATTER TARGETS (authentic Pac-Man behavior):
-    REM  - Blinky: Top-right corner (aggressive, stays close to exit)
-    REM  - Pinky: Top-left corner (ambush from opposite side)  
-    REM  - Inky: Bottom-right corner (patrol lower right area)
-    REM  - Clyde: Bottom-left corner (patrol lower left area)
-    REM ═══════════════════════════════════════════════════════════════════════════════
+:: ═══ Set Ghost Scatter Coordinates ═══════════════════════════════════════════
+    :: Set scatter target corners per ghost from map dimensions; called once after
+    :: MAP_WIDTH/MAP_HEIGHT are known. Authentic Pacman corners: Blinky top-right,
+    :: Pinky top-left, Inky bottom-right, Clyde bottom-left.
     
     :: Off-map scatter targets — never reachable, ghost perpetually chases corner
     set /a "Blinky[scatterX]=MAP_WIDTH+2" & set /a "Blinky[scatterY]=-3"
@@ -1638,50 +1610,46 @@ goto :eof
     echo   Clyde:  %YELLOW%(!Clyde[scatterX]!,!Clyde[scatterY]!)%RESET% ^(bottom-left^)
 goto :eof
 
+:BuildRowGradient
+:: ═══ Build Row Gradient ══════════════════════════════════════════════════════
+:: Per-level wall gradient via colorgen.bat (hue-wheel mode, one color per maze
+:: row). Each level spans 3 major colors (90 deg); the top advances 30 deg/level
+:: (1/3 of the span - so the color a third down one map becomes the next map's
+:: top). L1 = green->azure (120-210); L13 (final) is red->yellow (360-420).
+:: Rebuilds only when the level changes.
+:: Green fallback if colorgen can't be reached, so walls are never colorless.
+if "!GRADIENT_BUILT_LEVEL!"=="!currentLevel!" goto :eof
+set /a "gLvl=currentLevel"
+if !gLvl! LSS 1 set "gLvl=1"
+if !gLvl! GTR 13 set "gLvl=13"
+set /a "gA1=120+30*(gLvl-1)"
+set /a "gA2=gA1+90"
+:: Level 13 (final) climaxes on a warm red -> yellow gradient instead of
+:: wrapping back to L1's green->azure.
+if !gLvl!==13 ( set "gA1=360" & set "gA2=420" )
+set "gr_i=0"
+for /F "tokens=1-3" %%a in ('cmd /c ""%~dp0colorgen.bat" !gA1! !gA2! %MAP_HEIGHT% wheel cw full raw"') do (
+    set "ROWCOL_!gr_i!=!ESC![38;2;%%a;%%b;%%cm"
+    set /a "gr_i+=1"
+)
+if not defined ROWCOL_0 for /L %%r in (0,1,%MAP_HEIGHT%) do set "ROWCOL_%%r=!ESC![38;2;0;255;0m"
+set "GRADIENT_BUILT_LEVEL=!currentLevel!"
+goto :eof
+
 :BuildCellDrawCache
-:: ═══════════════════════════════════════════════════════════════════════════════
+:: ═══ Build Cell Draw Cache ═══════════════════════════════════════════════════
 :: Precompute per-cell restore strings: cellDraw[x,y] = cursor move + color + char.
 :: Gradient wall color is baked in per row, so a hot-path restore is one lookup +
-:: one write — no ColorMazeChar / GetGradientWallColor / SetCursorPosition calls.
+:: one write — no per-char color/positioning work on the hot path.
 :: Called once after map load, and again from ResetPellets when pellets respawn.
 :: MovePacman patches single cells to blank-path when pellets are eaten.
 :: Undefined maze cells get a positioned space (old " " fallback behavior).
-:: ═══════════════════════════════════════════════════════════════════════════════
-if not defined GRADIENT_ZONES_CALCULATED (
-    set /a "zone_height=MAP_HEIGHT/9"
-    set /a "zone_1=zone_height"
-    set /a "zone_2=zone_height*2"
-    set /a "zone_3=zone_height*3"
-    set /a "zone_4=zone_height*4"
-    set /a "zone_5=zone_height*5"
-    set /a "zone_6=zone_height*6"
-    set /a "zone_7=zone_height*7"
-    set /a "zone_8=zone_height*8"
-    set "GRADIENT_ZONES_CALCULATED=1"
-)
+call :BuildRowGradient
 set /a "cd_endX=MAP_WIDTH-1"
 set /a "cd_endY=MAP_HEIGHT-1"
 for /L %%y in (0,1,!cd_endY!) do (
     set /a "cd_row=MAP_OFFSET_Y+%%y"
-    if %%y LEQ !zone_1! (
-        set "cd_wall=%WALL_COLOR_TOP%"
-    ) else if %%y LEQ !zone_2! (
-        set "cd_wall=%WALL_COLOR_MID1%"
-    ) else if %%y LEQ !zone_3! (
-        set "cd_wall=%WALL_COLOR_MID2%"
-    ) else if %%y LEQ !zone_4! (
-        set "cd_wall=%WALL_COLOR_MID3%"
-    ) else if %%y LEQ !zone_5! (
-        set "cd_wall=%WALL_COLOR_MID4%"
-    ) else if %%y LEQ !zone_6! (
-        set "cd_wall=%WALL_COLOR_MID5%"
-    ) else if %%y LEQ !zone_7! (
-        set "cd_wall=%WALL_COLOR_MID6%"
-    ) else if %%y LEQ !zone_8! (
-        set "cd_wall=%WALL_COLOR_MID7%"
-    ) else (
-        set "cd_wall=%WALL_COLOR_BOTTOM%"
-    )
+    set "cd_wall=!ROWCOL_%%y!"
     for /L %%x in (0,1,!cd_endX!) do (
         set /a "cd_col=MAP_OFFSET_X+%%x"
         set "cd_pos=%ESC%[!cd_row!;!cd_col!H"
@@ -1691,17 +1659,17 @@ for /L %%y in (0,1,!cd_endY!) do (
         ) else if "!cd_char!"=="%BLANK_PATH%" (
             set "cellDraw[%%x,%%y]=!cd_pos!%BG_BLACK% "
         ) else if "!cd_char!"=="%PELLET%" (
-            set "cellDraw[%%x,%%y]=!cd_pos!%PELLET_COLOR%%PELLET_GLYPH%"
+            set "cellDraw[%%x,%%y]=!cd_pos!%PEACH_WHITE%%PELLET_GLYPH%"
         ) else if "!cd_char!"=="%BLANK_VOID%" (
             set "cellDraw[%%x,%%y]=!cd_pos!%BG_BLACK% "
         ) else if "!cd_char!"=="%POWER_PELLET%" (
-            set "cellDraw[%%x,%%y]=!cd_pos!%POWER_PELLET_COLOR%%POWER_PELLET_GLYPH%"
+            set "cellDraw[%%x,%%y]=!cd_pos!%PEACH_WHITE%%POWER_PELLET_GLYPH%"
         ) else if "!cd_char!"=="%TUNNEL%" (
             set "cellDraw[%%x,%%y]=!cd_pos!%BG_BLACK% "
         ) else if "!cd_char!"=="%TELEPORT%" (
             set "cellDraw[%%x,%%y]=!cd_pos!%BG_BLACK% "
         ) else if "!cd_char!"=="%GHOST_GATE%" (
-            set "cellDraw[%%x,%%y]=!cd_pos!%GHOST_GATE_COLOR%%GHOST_GATE%"
+            set "cellDraw[%%x,%%y]=!cd_pos!%PEACH_WHITE%%GHOST_GATE%"
         ) else (
             set "cellDraw[%%x,%%y]=!cd_pos!!cd_wall!!cd_char!"
         )
