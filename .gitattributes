@@ -1,0 +1,5 @@
+# Windows batch scripts must use CRLF line endings, or cmd.exe misparses them
+# (broken goto, stray CR captured into variables, etc.). Force it on checkout
+# regardless of platform or core.autocrlf setting.
+*.bat text eol=crlf
+*.cmd text eol=crlf

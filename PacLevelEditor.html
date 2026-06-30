@@ -74,7 +74,7 @@
 </style>
 </head>
 <body>
-<h1>Batch Pac-Man Level Editor <span style="font-size:12px;color:#9090a8">— exports mapRow[] block for NewPacGenQ.bat</span></h1>
+<h1>Batch Pac-Man Level Editor <span style="font-size:12px;color:#9090a8">— exports mapRow[] block for PacMazeGen.bat</span></h1>
 <div class="layout">
   <div>
     <div id="gridWrap"><div id="grid"></div></div>
@@ -112,7 +112,7 @@
 </div>
 
 <div class="box" style="margin-top:14px;max-width:1400px">
-  <h2>Build preview — replays NewPacGenQ.bat (visual layout + AI navigation grid + pathfinding seeks)</h2>
+  <h2>Build preview — replays PacMazeGen.bat (visual layout + AI navigation grid + pathfinding seeks)</h2>
   <div class="row" style="margin-bottom:6px">
     <button id="buildBtn">▶ Build</button>
     <button id="buildFastBtn">⏭ Instant</button>
@@ -131,7 +131,7 @@
   <h2>Export / Import</h2>
   <div class="row" style="margin-bottom:6px">
     <select id="fmt">
-      <option value="bat">set "mapRow[N]=…" lines (paste into NewPacGenQ.bat)</option>
+      <option value="bat">set "mapRow[N]=…" lines (paste into PacMazeGen.bat)</option>
       <option value="raw">raw maze rows</option>
     </select>
     <button id="genBtn">Generate</button>
@@ -147,9 +147,9 @@
   </div>
   <textarea id="io" spellcheck="false" placeholder="Export output appears here. To import: paste raw maze rows OR a block of  set &quot;mapRow[N]=...&quot;  lines, then click Import."></textarea>
   <div class="help" style="margin-top:8px">
-    <b>Workflow:</b> paint → check Validation is clean → Generate → Copy → in <code>NewPacGenQ.bat</code> replace the whole
+    <b>Workflow:</b> paint → check Validation is clean → Generate → Copy → in <code>PacMazeGen.bat</code> replace the whole
     <code>set "mapRow[N]=…"</code> block (around lines 336–362) with the copied lines — delete any leftover old rows, the generator
-    detects height by the highest defined <code>mapRow</code> — then run <code>NewPacGenQ.bat</code> to build <code>pacMap02.dat</code>.<br>
+    detects height by the highest defined <code>mapRow</code> — then run <code>PacMazeGen.bat</code> to build <code>pacMap02.dat</code>.<br>
     <b>Characters:</b> walls are auto-drawn (╔═╦╗║╠╣╚╝ chosen from neighbours) · <code>·</code> pellet · <code>○</code> power pellet ·
     <code>+</code> open path (no pellet) · <code>-</code> void (outside maze) · <code>t</code> tunnel (slow) · <code>T</code> teleport ·
     <code>─</code> ghost-house gate · <code>P</code> Pac-Man spawn · <code>F</code> fruit spawn.<br>
@@ -160,7 +160,7 @@
 
 <script>
 "use strict";
-/* ── original maze from NewPacGenQ.bat v2.3 (lines 336-362) ───────────── */
+/* ── original maze from PacMazeGen.bat v2.3 (lines 336-362) ───────────── */
 const ORIGINAL =
 `-╔══════════════╦═╦══════════════╗-
 -║··············║-║··············║-
@@ -445,7 +445,7 @@ function validate(){
 
   if(H>27) add('warn',`Height ${H} > 27 — the maze isn't meant to get taller`);
   if(W>52) add('warn',`Width ${W} > 52 (1.5× original) — beyond the planned maximum`);
-  if(W!==35||H!==27) add('info',`Size ${W}×${H} differs from 35×27 — HUD positions in pacConfig.bat are tuned for 35×27`);
+  if(W!==35||H!==27) add('info',`Size ${W}×${H} differs from 35×27 — HUD positions in PacConfig.bat are tuned for 35×27`);
 
   document.getElementById('issues').innerHTML=
     out.map(i=>`<div class="${i.lvl}">${{ok:'✔',warn:'⚠',err:'✖',info:'ℹ'}[i.lvl]} ${i.msg}</div>`).join('');
@@ -454,10 +454,10 @@ function validate(){
   return {deadends,unreach,asym};
 }
 
-/* ── build simulation — faithful replay of NewPacGenQ.bat ───────────── */
+/* ── build simulation — faithful replay of PacMazeGen.bat ───────────── */
 /*SIM-BEGIN*/
 /* bitsumLookup / cornerRedirect / scan order / seek rules copied from
-   NewPacGenQ.bat v2.3 — bitsum flags U=1,R=2,D=4,L=8; values:
+   PacMazeGen.bat v2.3 — bitsum flags U=1,R=2,D=4,L=8; values:
    1 straight, 2 tunnel, 3 T-junction, 4 four-way, 5-8 corners, 9 teleport,
    10 gate node, 11/12/14 cage forced tiles. Seeks abort after 20 steps,
    pass through corners with redirect, wrap at teleports, stop at 3/4. */
